@@ -19,7 +19,7 @@ export async function GET(
     return new Response(content, {
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `inline; filename="${encodeURIComponent(task.fileName)}"`
+        'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(task.fileName)}`
       }
     });
   } catch (error) {

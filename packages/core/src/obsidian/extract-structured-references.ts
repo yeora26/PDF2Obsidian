@@ -17,7 +17,7 @@ export interface StructuredReference {
 
 /**
  * 从 Markdown 正文中提取结构化参考文献信息。
- * 支持编号列表格式（如 [1]、1.、1)）和冒号分隔的作者-标题模式。
+ * 只识别「编号 作者: 标题…」格式的行（编号形如 1、1.、1)，不含 [1]）。
  * 在标题和年份基础上，额外提取 DOI、arXiv ID、作者列表和期刊名。
  */
 export function extractStructuredReferences(markdown: string): StructuredReference[] {

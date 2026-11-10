@@ -1,7 +1,7 @@
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { importPdf, importPipelineSteps, resolvePdfSource, type ImportPdfResult, type ImportPipelineStep, type ImportPipelineStepCallback } from '@pdf2obsidian/pipeline';
+import { importPdf, importPipelineSteps, isRemotePdfSource, resolvePdfSource, type ImportPdfResult, type ImportPipelineStep, type ImportPipelineStepCallback } from '@pdf2obsidian/pipeline';
 import { loadLocalAppConfig, validateLocalRuntimeConfig } from './config';
 import { diagnoseError, formatDiagnosisForLog } from './error-diagnostics';
 import { getDesktopPipelineDir, getUploadDir } from './paths';
@@ -90,6 +90,11 @@ export async function createLocalTask(file: File): Promise<LocalTask> {
  * 先下载 PDF 到上传目录，然后复用与文件上传相同的流水线。
  */
 export async function createLocalTaskFromUrl(url: string): Promise<LocalTask> {
+  // 只接受远程源：本地路径会被 resolvePdfSource 当成服务器上的文件，随后被移动到上传目录。
+  if (!isRemotePdfSource(url)) {
+    throw new Error('请输入 PDF 链接、arXiv ID 或 DOI；本地文件请直接拖入或上传。');
+  }
+
   await hydrateTasks();
   const id = `${formatTaskDate(new Date())}-${randomUUID().slice(0, 8)}`;
   const uploadDir = await getUploadDir();
@@ -99,7 +104,6 @@ export async function createLocalTaskFromUrl(url: string): Promise<LocalTask> {
   // 将下载的文件移到上传目录，统一命名规范
   const safeName = sanitizeFileName(basename(resolved.pdfPath));
   const pdfPath = join(uploadDir, `${id}-${safeName}`);
-  const { rename } = await import('node:fs/promises');
   await rename(resolved.pdfPath, pdfPath);
 
   const now = new Date().toISOString();
@@ -172,11 +176,9 @@ export async function retryLocalTask(id: string): Promise<LocalTask> {
 }
 
 async function runTask(id: string): Promise<void> {
-  if (running.has(id)) return;
-  running.add(id);
-
   let task = tasks.get(id);
-  if (!task) return;
+  if (!task || running.has(id)) return;
+  running.add(id);
 
   try {
     const config = await loadLocalAppConfig();
@@ -212,9 +214,15 @@ async function runTask(id: string): Promise<void> {
     }, `处理完成：${result.slug}`);
   } catch (error) {
     const diagnosis = diagnoseError(error);
+    const failedAt = new Date().toISOString();
+    // importPdf 失败时不会上报 failed 事件；把仍在运行的阶段标为失败，界面才能显示失败位置。
+    const steps = (tasks.get(id) ?? task).steps.map((step) => (
+      step.status === 'running' ? { ...step, status: 'failed' as const, updatedAt: failedAt } : step
+    ));
     await updateTask(id, {
       status: 'failed',
       progress: task.progress,
+      steps,
       finishedAt: new Date().toISOString(),
       error: diagnosis.summary
     }, [

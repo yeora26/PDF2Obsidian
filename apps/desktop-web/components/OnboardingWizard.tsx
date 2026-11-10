@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   applyWorkflowMode,
   getEnabledCapabilityLabels,
+  getMineruBackendOptions,
   getSupportedMineruBackend,
   getWorkflowMode,
   getValue,
@@ -248,7 +249,7 @@ function MineruStep({ data, onChange }: StepProps) {
         <SelectField
           label="解析后端"
           value={getSupportedMineruBackend(getValue(data, 'mineru.backend', 'pipeline'))}
-          options={[{ value: 'pipeline', label: 'Pipeline' }, { value: 'vlm-http-client', label: 'VLM' }]}
+          options={getMineruBackendOptions(getValue(data, 'mineru.backend', 'pipeline'))}
           onChange={(value) => onChange('mineru.backend', value)}
         />
         <SelectField

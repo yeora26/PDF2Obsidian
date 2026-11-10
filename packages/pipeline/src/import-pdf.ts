@@ -293,6 +293,7 @@ export async function importPdf(input: ImportPdfInput): Promise<ImportPdfResult>
   }, indexBody);
 
   let exportedNotes: Awaited<ReturnType<typeof exportNotes>> | undefined;
+  let referenceStubCount: number | undefined;
 
   // ── obsidian_export ───────────────────────────────────────────
   if (resume.has('obsidian_export')) {
@@ -318,9 +319,10 @@ export async function importPdf(input: ImportPdfInput): Promise<ImportPdfResult>
       citingPaperSlug: slug,
       citingPaperTitle: translatedTitle,
       vaultPath: input.config.vault.path,
-      documentDir: join(input.config.vault.documentDir),
+      documentDir: input.config.vault.documentDir,
       excludeTargets
     });
+    referenceStubCount = stubResult.createdCount;
 
     await notifyStep(input, 'obsidian_export', 'completed',
       stubResult.createdCount > 0
@@ -375,6 +377,7 @@ export async function importPdf(input: ImportPdfInput): Promise<ImportPdfResult>
     translatedNotePath: join(documentRoot, `${slug}.zh.md`),
     indexNotePath: join(documentRoot, `${slug}.index.md`),
     databaseNotePath,
+    referenceStubCount,
     qualityStatus: qualitySummary?.status,
     qualityWarningCount: qualitySummary?.warningCount,
     configSummary: {

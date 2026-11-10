@@ -27,9 +27,9 @@ flowchart TD
 `resolvePdfSource(input, outputDir, baseDir?)` decides the input type:
 
 - Input starting with `http(s)://`, shaped like `arXiv:2401.12345` / `2401.12345`, or starting with `10.xxxx/` is remote and downloaded to `outputDir`; anything else is a local file.
-- arXiv ids download from `arxiv.org`; DOIs resolve through `doi.org`; URLs are downloaded directly.
+- arXiv ids download from `arxiv.org`; DOIs are looked up on `api.crossref.org` for a PDF link, falling back to `doi.org`; URLs are downloaded directly. The Crossref lookup times out after 15 s, a download after 5 min.
 - Local relative paths resolve against the caller's `baseDir` (the CLI passes the invocation dir). Callers must pass the raw input so the type is detected before any path resolution.
-- The CLI downloads to `.pipeline/downloads/` next to the config file; the web downloads to `.pipeline/desktop-web/downloads/` and moves the file into the upload dir.
+- The CLI downloads to `.pipeline/downloads/` next to the config file; the web downloads to `.pipeline/desktop-web/downloads/` and moves the file into the upload dir. The web accepts remote sources only (`isRemotePdfSource`) and rejects local paths.
 
 ## 2. upload
 

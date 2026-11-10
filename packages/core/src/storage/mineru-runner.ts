@@ -7,7 +7,7 @@ export interface RunMineruInput {
   pdfPath: string;
   outputDir: string;
   command: string;
-  mode: 'cli' | 'local' | 'remote' | 'managed' | 'official';
+  mode: 'cli' | 'local' | 'official';
   backend: 'pipeline' | 'vlm-http-client' | 'hybrid-http-client' | 'vlm-auto-engine' | 'hybrid-auto-engine';
   method?: 'auto' | 'txt' | 'ocr' | undefined;
   apiUrl?: string | undefined;
@@ -50,7 +50,7 @@ type OfficialBatchStatusResponse = OfficialApiResponse<{
 
 export async function runMineru(input: RunMineruInput): Promise<void> {
   // MinerU 是外部依赖，入口处只负责路由到不同运行模式：
-  // official 走官方批量 API，remote/local+apiUrl 走 HTTP 服务，其他情况回退到本地 CLI。
+  // official 走官方批量 API，local+apiUrl 走 HTTP 服务，其他情况回退到本地 CLI。
   if (input.mode === 'official') {
     const maxAttempts = 2;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -69,21 +69,12 @@ export async function runMineru(input: RunMineruInput): Promise<void> {
     return;
   }
 
-  if ((input.mode === 'remote' || input.mode === 'managed') && input.apiUrl) {
-    const baseUrl = await resolveApiUrl(input.apiUrl);
-    if (!(await isUrlReachable(baseUrl))) {
-      throw new Error(`MinerU 解析服务不可用，请确认已启动服务（接口地址: ${baseUrl}）。`);
-    }
-    await runMineruHttpApi({ ...input, apiUrl: baseUrl });
-    return;
-  }
-
   if (input.mode === 'local' && input.apiUrl) {
     const baseUrl = await resolveApiUrl(input.apiUrl);
     if (!(await isUrlReachable(baseUrl))) {
       throw new Error(`MinerU 解析服务不可用，请确认已启动服务（接口地址: ${baseUrl}）。`);
     }
-    await runMineruHttpApi({ ...input, apiUrl: baseUrl });
+    await runMineruHttpApi(input, baseUrl);
     return;
   }
 
@@ -128,7 +119,7 @@ async function runMineruLocal(input: RunMineruInput): Promise<void> {
     const resolvedApiUrl = process.env.MINERU_MANAGED_API_URL ?? input.apiUrl;
 
     if (!resolvedApiUrl) {
-      throw new Error('managed 模式需要服务端配置环境变量 MINERU_MANAGED_API_URL');
+      throw new Error('mineru.mode 为 local 时需要配置 mineru.apiUrl，或设置环境变量 MINERU_MANAGED_API_URL');
     }
 
     args.push('--api-url', resolvedApiUrl);
@@ -302,8 +293,7 @@ function unquoteEnvValue(value: string): string {
   return value;
 }
 
-async function runMineruHttpApi(input: RunMineruInput): Promise<void> {
-  const baseUrl = await resolveApiUrl(input.apiUrl ?? '');
+async function runMineruHttpApi(input: RunMineruInput, baseUrl: string): Promise<void> {
   const endpoint = new URL('/tasks', baseUrl).toString();
   console.log(`[MinerU] Submitting task to ${endpoint}`);
   const pdfBytes = await readFile(input.pdfPath);
@@ -509,8 +499,7 @@ async function isUrlReachable(url: string): Promise<boolean> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3000);
     // 这里不强依赖健康检查端点，404/405/202 也说明服务进程可达。
-    const response = await fetch(url, { signal: controller.signal });
-    clearTimeout(timer);
+    const response = await fetch(url, { signal: controller.signal }).finally(() => clearTimeout(timer));
     return response.ok || response.status === 404 || response.status === 405 || response.status === 202;
   } catch {
     return false;
@@ -564,7 +553,13 @@ async function writeImagesFromResponse(value: unknown, imageDir: string): Promis
       continue;
     }
 
-    await writeFile(join(imageDir, name), Buffer.from(base64, 'base64'));
+    // 图片名来自服务端响应，只保留文件名，避免 ../ 写到图片目录之外。
+    const fileName = basename(name.replaceAll('\\', '/'));
+    if (!fileName || fileName === '.' || fileName === '..') {
+      continue;
+    }
+
+    await writeFile(join(imageDir, fileName), Buffer.from(base64, 'base64'));
   }
 }
 

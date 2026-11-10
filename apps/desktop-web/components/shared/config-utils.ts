@@ -90,6 +90,16 @@ export function updateProvider(providers: string[], provider: 'crossref' | 'open
   return Array.from(next);
 }
 
+const mineruBackends = ['pipeline', 'vlm-http-client', 'hybrid-http-client', 'vlm-auto-engine', 'hybrid-auto-engine'];
+
+/** 保留配置 schema 支持的后端，只把未知值回退为 pipeline，避免保存设置时改掉手写的后端。 */
 export function getSupportedMineruBackend(value: string): string {
-  return value === 'vlm-http-client' ? 'vlm-http-client' : 'pipeline';
+  return mineruBackends.includes(value) ? value : 'pipeline';
+}
+
+/** 界面只主推 Pipeline / VLM；配置里已有其他受支持的后端时也列出来，下拉框才能如实显示。 */
+export function getMineruBackendOptions(current: string): SelectOption[] {
+  const options: SelectOption[] = [{ value: 'pipeline', label: 'Pipeline' }, { value: 'vlm-http-client', label: 'VLM' }];
+  const backend = getSupportedMineruBackend(current);
+  return options.some((option) => option.value === backend) ? options : [...options, { value: backend, label: backend }];
 }

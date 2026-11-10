@@ -122,7 +122,7 @@ async function runSingleTask(
         currentTask = await store.updateStep(
           currentTask,
           event.step,
-          toPersistedStepStatus(event.status),
+          event.status,
           event.status === 'failed' ? event.message : undefined
         );
       }
@@ -157,10 +157,6 @@ async function markPendingStepsSkipped(
   }
 
   return current;
-}
-
-function toPersistedStepStatus(status: 'running' | 'completed' | 'failed' | 'skipped'): StepStatus {
-  return status;
 }
 
 function dedupeTasks(tasks: PipelineTaskState[]): PipelineTaskState[] {

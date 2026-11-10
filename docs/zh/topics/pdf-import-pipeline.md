@@ -27,9 +27,9 @@ flowchart TD
 `resolvePdfSource(input, outputDir, baseDir?)` 判断输入类型：
 
 - 以 `http(s)://` 开头、形如 `arXiv:2401.12345` / `2401.12345`、或以 `10.xxxx/` 开头的视为远程来源，下载到 `outputDir`；其余按本地文件处理。
-- arXiv ID 下载 `arxiv.org` 的 PDF；DOI 经 `doi.org` 解析；URL 直接下载。
+- arXiv ID 下载 `arxiv.org` 的 PDF；DOI 先查 `api.crossref.org` 取 PDF 链接，取不到再走 `doi.org`；URL 直接下载。Crossref 查询 15 秒超时，下载 5 分钟超时。
 - 本地相对路径按调用方给的 `baseDir` 解析（命令行传执行目录）。调用方须传原始输入，先判断类型再解析路径。
-- 命令行下载到配置文件旁的 `.pipeline/downloads/`，Web 下载到 `.pipeline/desktop-web/downloads/` 后移入上传目录。
+- 命令行下载到配置文件旁的 `.pipeline/downloads/`，Web 下载到 `.pipeline/desktop-web/downloads/` 后移入上传目录。Web 只接受远程来源（`isRemotePdfSource`），拒绝本地路径。
 
 ## 2. upload
 

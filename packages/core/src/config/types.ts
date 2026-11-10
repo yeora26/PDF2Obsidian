@@ -1,3 +1,5 @@
+import type { TextGenerationProvider } from '@pdf2obsidian/providers';
+
 export interface AppConfig {
   vault: VaultConfig;
   mineru: MineruConfig;
@@ -28,7 +30,6 @@ export interface MineruConfig {
   formula?: boolean | undefined;
   table?: boolean | undefined;
   imageAnalysis?: boolean | undefined;
-  allowLocalMode?: boolean | undefined;
 }
 
 export interface TranslationConfig {
@@ -162,4 +163,3 @@ export type PaperMetadataOverride = Partial<Omit<PaperMetadata, 'title' | 'autho
   authors?: string[] | undefined;
   keywords?: string[] | undefined;
 };
-import type { TextGenerationProvider } from '@pdf2obsidian/providers';

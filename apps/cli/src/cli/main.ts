@@ -15,7 +15,7 @@ const program = new Command();
 
 program
   .name('pdf2obsidian')
-  .description('Import a PDF into Obsidian using MinerU and DeepSeek translation.')
+  .description('Import paper PDFs into Obsidian notes using MinerU parsing and AI translation.')
   .version('0.1.0');
 
 program

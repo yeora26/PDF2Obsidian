@@ -1,7 +1,9 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
-import { stat } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+
+const crossrefTimeoutMs = 15_000;
+const downloadTimeoutMs = 5 * 60 * 1000;
 
 export type PdfSourceType = 'local' | 'arxiv' | 'doi' | 'url';
 
@@ -27,7 +29,7 @@ export async function resolvePdfSource(input: string, outputDir: string, baseDir
   const trimmed = input.trim();
 
   // 本地文件路径
-  if (!looksLikeRemoteSource(trimmed)) {
+  if (!isRemotePdfSource(trimmed)) {
     const localPath = resolve(baseDir ?? process.cwd(), trimmed);
     const stats = await stat(localPath);
     if (!stats.isFile()) {
@@ -64,14 +66,19 @@ export async function resolvePdfSource(input: string, outputDir: string, baseDir
   throw new Error(`无法识别的输入源：${trimmed}。支持本地 PDF 路径、arXiv ID、DOI 或 PDF URL。`);
 }
 
-// ─── 内部工具 ───────────────────────────────────────────────
-
-function looksLikeRemoteSource(value: string): boolean {
+/**
+ * 输入是否为远程源（URL、arXiv ID 或 DOI）。
+ * 不接受本地路径的调用方（如本地 Web）应先用它拦截，避免把客户端传来的字符串当成服务器文件路径。
+ */
+export function isRemotePdfSource(input: string): boolean {
+  const value = input.trim();
   return /^https?:\/\//i.test(value)
     || /^arxiv[:.]?\s*\d{4}\.\d{4,}/i.test(value)
     || /^\d{4}\.\d{4,}(v\d+)?$/.test(value)
     || /^10\.\d{4,}\//.test(value);
 }
+
+// ─── 内部工具 ───────────────────────────────────────────────
 
 function extractArxivId(value: string): string | undefined {
   // "arXiv:2301.12345" / "arxiv:2301.12345v2" / "2301.12345" / "2301.12345v2"
@@ -93,7 +100,8 @@ async function resolveDoiToPdfUrl(doi: string): Promise<string> {
   // 优先通过 Crossref API 获取 PDF 链接（link 字段通常指向 PDF）
   try {
     const response = await fetch(`https://api.crossref.org/works/${encodeURIComponent(doi)}`, {
-      headers: { 'User-Agent': 'PDF2Obsidian/0.1 (mailto:pdf2obsidian@example.com)' }
+      headers: { 'User-Agent': 'PDF2Obsidian/0.1' },
+      signal: AbortSignal.timeout(crossrefTimeoutMs)
     });
     if (response.ok) {
       const data = await response.json() as {
@@ -127,7 +135,7 @@ function extractFileNameFromUrl(url: string): string {
 }
 
 async function downloadPdf(url: string, outputDir: string, fileName: string): Promise<string> {
-  const response = await fetch(url, { redirect: 'follow' });
+  const response = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(downloadTimeoutMs) });
   if (!response.ok) {
     throw new Error(`下载失败 (${response.status} ${response.statusText}): ${url}`);
   }

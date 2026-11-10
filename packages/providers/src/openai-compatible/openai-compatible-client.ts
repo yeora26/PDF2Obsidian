@@ -25,21 +25,33 @@ export class OpenAICompatibleClient implements TextGenerationClient {
     }
 
     const url = `${this.config.baseUrl.replace(/\/+$/, '')}/chat/completions`;
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`
-      },
-      body: JSON.stringify({
-        model: this.config.model,
-        messages: [
-          { role: 'system', content: input.systemPrompt },
-          { role: 'user', content: input.userPrompt }
-        ],
-        stream: false
-      })
-    });
+    // 与 Ollama 客户端一致：单次请求最长 10 分钟，避免服务端无响应时整条流水线挂起。
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10 * 60 * 1000);
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+          model: this.config.model,
+          messages: [
+            { role: 'system', content: input.systemPrompt },
+            { role: 'user', content: input.userPrompt }
+          ],
+          stream: false
+        }),
+        signal: controller.signal
+      });
+    } catch (error) {
+      const reason = controller.signal.aborted ? '请求超时（10 分钟）' : error instanceof Error ? error.message : String(error);
+      throw new Error(`OpenAI 兼容服务请求失败：${reason}（url=${url}，model=${this.config.model}）`);
+    } finally {
+      clearTimeout(timer);
+    }
 
     const payload = await parseResponse(response);
     if (!response.ok) {

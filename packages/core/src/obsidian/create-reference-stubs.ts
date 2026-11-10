@@ -1,7 +1,8 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join, relative, sep } from 'node:path';
 import YAML from 'yaml';
-import { pathExists, ensureDirectory, toSlug } from '../index.js';
+import { ensureDirectory, pathExists } from '../storage/file-system.js';
+import { toSlug } from '../utils/slug.js';
 import type { StructuredReference } from './extract-structured-references.js';
 
 export interface ReferenceStubResult {

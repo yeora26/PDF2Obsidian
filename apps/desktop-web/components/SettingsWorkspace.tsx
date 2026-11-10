@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import {
   applyWorkflowMode,
   getEnabledCapabilityLabels,
+  getMineruBackendOptions,
   getSupportedMineruBackend,
   getWorkflowMode,
   getValue,
@@ -197,7 +198,7 @@ function ConfigForm({
           </>
         )}
         <div className="field-grid">
-          <SelectField label="解析后端" value={getSupportedMineruBackend(getValue(data, 'mineru.backend', 'pipeline'))} options={[{ value: 'pipeline', label: 'Pipeline' }, { value: 'vlm-http-client', label: 'VLM' }]} onChange={(value) => onChange('mineru.backend', value)} />
+          <SelectField label="解析后端" value={getSupportedMineruBackend(getValue(data, 'mineru.backend', 'pipeline'))} options={getMineruBackendOptions(getValue(data, 'mineru.backend', 'pipeline'))} onChange={(value) => onChange('mineru.backend', value)} />
           <SelectField label="解析方案" value={getValue(data, 'mineru.method', 'auto')} options={[{ value: 'auto', label: '自动选择' }, { value: 'txt', label: '文字层提取' }, { value: 'ocr', label: '强制 OCR' }]} onChange={(value) => onChange('mineru.method', value)} />
         </div>
         <div className="toggle-grid">
