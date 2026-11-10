@@ -76,7 +76,7 @@ flowchart TD
 
 | 步骤 | 做什么 | 关键配置 |
 | --- | --- | --- |
-| 引用别名发现 | 从原文 + 译文和 Vault 已有笔记中发现可链接的别名，数量写入索引页 | `obsidian.autoLink` |
+| 引用别名发现 | 把原文 + 译文中的参考文献标题与 Vault 已有笔记模糊匹配，得到的别名只交给本次自动双链使用，不写回被匹配的笔记；数量写入索引页 | `obsidian.autoLink` |
 | 自动双链 | 扫描 Vault（`scanDirs`，排除 `excludeDirs`）收集标题与别名，在译文中替换为 `[[目标\|原文字]]`；跳过 frontmatter、代码块、标题、已有链接与图片；当前论文自身的笔记与阅读材料不作为目标；每篇最多 `maxLinksPerNote` 个 | `minAliasLength`、`maxLinksPerNote` |
 | 元数据 | 正文抽取 → CrossRef / OpenAlex 依次补空缺（单个来源失败只记警告；标题相似度过低视为误命中并缓存空结果）→ 本地期刊指标库 → EasyScholar → 按 slug 或 PDF 文件名应用 `overrides` | `metadata.*` |
 | 阅读材料 | 原文与译文各取 `maxSourceChars` 的一半（超出取头尾），用阅读材料提示词分别生成摘要、术语表、问答；补 frontmatter 与指回索引页的链接，直接写入论文目录 | `readingAssets.*` |
@@ -90,7 +90,7 @@ flowchart TD
    - `<slug>.zh.md`：自动双链后的译文。
    - `<slug>.index.md`：标题、原文 / 译文 / PDF / 阅读材料链接、语言检测结果、元信息列表、自动关联列表；`type: index`。
 2. 复制原 PDF 到论文目录。
-3. `extractStructuredReferences` 从原文 + 译文中识别编号参考文献（`[1]`、`1.`、`1)` 等），提取标题、作者、年份、DOI、arXiv ID、期刊；`createReferenceStubs` 在 `<vault>/<documentDir>/` 下为 Vault 中尚无同名笔记的条目创建桩笔记，已有的跳过。
+3. `extractStructuredReferences` 只扫描原文中标题为 References / Bibliography / 参考文献 等的章节（到下一个标题为止，没有该章节则不创建桩笔记），识别「编号 作者: 标题」格式的参考文献（编号为 `[1]`、`1.`、`1)` 等），提取标题、作者、年份、DOI、arXiv ID、期刊；`createReferenceStubs` 在 `<vault>/<documentDir>/` 下为 Vault 中尚无同名笔记的条目创建桩笔记，已有的跳过。
 
 ## 8. quality_check 与收尾
 

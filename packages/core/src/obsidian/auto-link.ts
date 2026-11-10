@@ -23,6 +23,8 @@ export async function autoLinkMarkdown(input: {
   vaultPath: string;
   config: AutoLinkConfig;
   excludeTargets: string[];
+  /** 本次导入额外发现的别名（如参考文献标题 → 已有笔记），与 Vault 中收集的候选一起参与链接 */
+  extraCandidates?: Array<{ alias: string; target: string }> | undefined;
 }): Promise<AutoLinkResult> {
   if (!input.config.enabled || input.config.maxLinksPerNote === 0) {
     return {
@@ -31,11 +33,13 @@ export async function autoLinkMarkdown(input: {
     };
   }
 
-  const candidates = await collectLinkCandidates({
+  const collected = await collectLinkCandidates({
     vaultPath: input.vaultPath,
     config: input.config,
     excludeTargets: input.excludeTargets
   });
+  const extra = (input.extraCandidates ?? []).filter((candidate) => candidate.alias.length >= input.config.minAliasLength);
+  const candidates = dedupeCandidates([...collected, ...extra]).sort((a, b) => b.alias.length - a.alias.length);
 
   return linkCandidates({
     markdown: input.markdown,

@@ -76,7 +76,7 @@ These are not named stages and run on every run, including resumes:
 
 | Step | Does | Key config |
 | --- | --- | --- |
-| Reference-alias discovery | Find linkable aliases from original + translation and existing Vault notes; the count goes into the index note | `obsidian.autoLink` |
+| Reference-alias discovery | Fuzzy-match reference titles in original + translation against existing Vault notes; the aliases found are used only by this import's auto-linking and are not written back to the matched notes; the count goes into the index note | `obsidian.autoLink` |
 | Auto-link | Scan the Vault (`scanDirs`, minus `excludeDirs`) for titles and aliases and replace mentions in the translation with `[[target\|text]]`; skip frontmatter, code blocks, headings, existing links and images; the paper's own notes and reading assets are not targets; at most `maxLinksPerNote` per note | `minAliasLength`, `maxLinksPerNote` |
 | Metadata | Text extraction → CrossRef / OpenAlex fill empty fields in turn (a failing source only adds a warning; low title similarity counts as a false hit and an empty result is cached) → local journal-metrics DB → EasyScholar → apply `overrides` by slug or PDF file name | `metadata.*` |
 | Reading assets | Take half of `maxSourceChars` from the original and half from the translation (head and tail when longer), generate summary, glossary and Q&A with the reading-asset prompt; add frontmatter and a link back to the index note; write straight into the paper folder | `readingAssets.*` |
@@ -90,7 +90,7 @@ Reading-asset cache key = sha256(the four AI-service fields, `readingAssets.syst
    - `<slug>.zh.md`: auto-linked translation.
    - `<slug>.index.md`: title; links to original / translation / PDF / reading assets; language detection; metadata list; auto-link list; `type: index`.
 2. Copy the original PDF into the paper folder.
-3. `extractStructuredReferences` finds numbered references (`[1]`, `1.`, `1)`, …) in original + translation and extracts title, authors, year, DOI, arXiv id and journal; `createReferenceStubs` creates stub notes under `<vault>/<documentDir>/` for entries with no same-title note in the Vault and skips the rest.
+3. `extractStructuredReferences` scans only the original's section headed References / Bibliography / 参考文献 etc. (up to the next heading; no such section means no stubs), finds numbered `Author: Title` references (`[1]`, `1.`, `1)`, …) and extracts title, authors, year, DOI, arXiv id and journal; `createReferenceStubs` creates stub notes under `<vault>/<documentDir>/` for entries with no same-title note in the Vault and skips the rest.
 
 ## 8. quality_check and wrap-up
 

@@ -41,8 +41,8 @@
 | 译文笔记 / 原文笔记 | `<slug>.zh.md` / `<slug>.original.md` | `translatedNote`，`originalNote` |
 | 阅读材料 | AI 生成的摘要、术语表、问答 | `readingAssets.*`，`generateReadingAssets` |
 | 自动双链 | 把正文中出现的已有笔记标题 / 别名改成 `[[WikiLink]]` | `obsidian.autoLink`，`autoLinkMarkdown` |
-| 引用别名 | 从正文与 Vault 中发现、可作为链接目标的别名 | `discoverReferenceAliases` |
-| 参考文献桩 | 为正文参考文献创建的占位笔记，含基本元数据和指回引用论文的链接 | `createReferenceStubs` |
+| 引用别名 | 正文参考文献标题与 Vault 已有笔记匹配得到的别名，只用于本次自动双链，不写回笔记 | `discoverReferenceAliases` |
+| 参考文献桩 | 为原文参考文献章节中的条目创建的占位笔记，含基本元数据和指回引用论文的链接 | `createReferenceStubs` |
 | Bases 数据库 | Obsidian Bases 文件，按表格列出全部索引页 | `obsidian.database`，`数据库.base` |
 | 质量报告 | `report.json`，`status` 为 `completed` 或 `needs_review`（需复核） | `quality.reportFileName`，`createQualityReport` |
 

@@ -28,7 +28,8 @@ Changing any of these (including the chunker or the prompt format sent with each
 
 - All output goes under `<vault.path>/<vault.documentDir>/`. `documentDir` is forced to a relative path by the schema.
 - `normalize` deletes `<documentDir>/<slug>/` and rebuilds it (unless resumed). `resolveUniqueSlug` keeps a different paper from taking an existing folder; keep that check before any deletion, and do not add more deletion.
-- Reference stubs are written as `<documentDir>/<stub-slug>.md` only when no note with a matching title exists; never overwrite user notes.
+- Reference stubs are written as `<documentDir>/<stub-slug>.md` only when no note with a matching title exists; never overwrite user notes. They come only from the original's references section (`extractStructuredReferences`), never from body text or the translation.
+- Reference-alias discovery reads Vault notes but never writes them; discovered aliases are passed to `autoLinkMarkdown` as `extraCandidates`.
 - Auto-link skips frontmatter, code, headings, existing links and images. Keep that guarantee when changing `auto-link.ts`.
 
 ## Translation rules

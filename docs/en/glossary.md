@@ -41,8 +41,8 @@ One word per concept. UI, docs and code comments use the terms in this table; th
 | Translated / original note (译文笔记 / 原文笔记) | `<slug>.zh.md` / `<slug>.original.md` | `translatedNote`, `originalNote` |
 | Reading assets (阅读材料) | AI-generated summary, glossary and Q&A | `readingAssets.*`, `generateReadingAssets` |
 | Auto-link (自动双链) | Turn mentions of existing note titles / aliases into `[[WikiLink]]`s | `obsidian.autoLink`, `autoLinkMarkdown` |
-| Reference alias (引用别名) | Aliases found in the text and the Vault that can be link targets | `discoverReferenceAliases` |
-| Reference stub (参考文献桩) | Placeholder note for a cited reference, with basic metadata and a link back to the citing paper | `createReferenceStubs` |
+| Reference alias (引用别名) | A reference title matched to an existing Vault note; used only for this import's auto-links, never written back to the note | `discoverReferenceAliases` |
+| Reference stub (参考文献桩) | Placeholder note for an entry in the original's references section, with basic metadata and a link back to the citing paper | `createReferenceStubs` |
 | Bases database (Bases 数据库) | Obsidian Bases file listing all index notes as a table | `obsidian.database`, `数据库.base` |
 | Quality report (质量报告) | `report.json`, `status` is `completed` or `needs_review` (需复核) | `quality.reportFileName`, `createQualityReport` |
 

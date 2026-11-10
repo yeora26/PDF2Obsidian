@@ -1,4 +1,4 @@
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { basename, join, relative, sep } from 'node:path';
 import YAML from 'yaml';
 import type { AutoLinkConfig } from '../config/types.js';
@@ -13,7 +13,6 @@ export interface ReferenceAliasDiscoveryResult {
 }
 
 interface CandidateNote {
-  path: string;
   target: string;
   titles: string[];
   aliases: string[];
@@ -30,6 +29,10 @@ interface FrontmatterParts {
   body: string;
 }
 
+/**
+ * 把正文参考文献标题与 Vault 已有笔记做模糊匹配，得到「参考文献标题 → 已有笔记」的别名。
+ * 结果只交给本次导入的自动双链使用，不写回被匹配的笔记：论文目录外的用户笔记不能被改动。
+ */
 export async function discoverReferenceAliases(input: {
   markdown: string;
   vaultPath: string;
@@ -64,7 +67,6 @@ export async function discoverReferenceAliases(input: {
       continue;
     }
 
-    await appendAliasToNote(match.candidate.path, reference.title);
     discovered.push({
       alias: reference.title,
       target: match.candidate.target,
@@ -193,7 +195,6 @@ async function collectCandidateNotes(input: {
 
     const existing = byTarget.get(target);
     const note = {
-      path: preferAliasWritePath(existing?.path, file),
       target,
       titles: Array.from(new Set([...(existing?.titles ?? []), ...titles])),
       aliases: Array.from(new Set([...(existing?.aliases ?? []), ...extractAliases(parts.data)])),
@@ -281,18 +282,6 @@ function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
 }
 
-function preferAliasWritePath(current: string | undefined, next: string): string {
-  if (!current) {
-    return next;
-  }
-
-  if (basename(current).endsWith('.index.md')) {
-    return current;
-  }
-
-  return basename(next).endsWith('.index.md') ? next : current;
-}
-
 function findBestCandidate(reference: ReferenceTitle, candidates: CandidateNote[]): { candidate: CandidateNote; score: number } | undefined {
   let best: { candidate: CandidateNote; score: number } | undefined;
 
@@ -340,14 +329,6 @@ function createTitleTokens(title: string): Set<string> {
 function candidateAlreadyHasAlias(candidate: CandidateNote, alias: string): boolean {
   const normalizedAlias = alias.toLocaleLowerCase();
   return [...candidate.titles, ...candidate.aliases].some((value) => value.toLocaleLowerCase() === normalizedAlias);
-}
-
-async function appendAliasToNote(path: string, alias: string): Promise<void> {
-  const markdown = await readFile(path, 'utf8');
-  const parts = parseFrontmatter(markdown);
-  const aliases = Array.from(new Set([...extractAliases(parts.data), alias]));
-  parts.data.aliases = aliases;
-  await writeFile(path, `---\n${YAML.stringify(parts.data).trim()}\n---\n\n${parts.body.trimStart()}`, 'utf8');
 }
 
 function normalizeObsidianTarget(target: string): string {

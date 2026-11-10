@@ -16,16 +16,14 @@ export interface StructuredReference {
 }
 
 /**
- * 从 Markdown 正文中提取结构化参考文献信息。
- * 只识别「编号 作者: 标题…」格式的行（编号形如 1、1.、1)，不含 [1]）。
+ * 从 Markdown 的参考文献章节中提取结构化参考文献信息。
+ * 只扫描标题为 References / Bibliography / 参考文献 等的章节（到下一个标题为止），
+ * 没有这样的章节时返回空数组，避免把正文里带冒号的编号小标题当成参考文献去创建桩笔记。
+ * 识别「编号 作者: 标题…」格式的行，编号形如 [1]、1、1.、1)。
  * 在标题和年份基础上，额外提取 DOI、arXiv ID、作者列表和期刊名。
  */
 export function extractStructuredReferences(markdown: string): StructuredReference[] {
-  const lines = markdown
-    .replace(/^---\n[\s\S]*?\n---\n?/, '')
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const lines = extractReferenceSectionLines(markdown);
 
   const references: StructuredReference[] = [];
 
@@ -41,7 +39,35 @@ export function extractStructuredReferences(markdown: string): StructuredReferen
 
 // ─── 内部工具 ───────────────────────────────────────────────
 
-const REFERENCE_LINE_PATTERN = /^\d+[.)]?\s+(.+?)[：:]\s+(.+)$/;
+const REFERENCE_LINE_PATTERN = /^(?:\[\d+\]|\d+[.)]?)\s*(.+?)[：:]\s+(.+)$/;
+const HEADING_PATTERN = /^#{1,6}\s+(.+)$/;
+const REFERENCE_HEADING_PATTERN = /^(?:references?|bibliography|literature cited|works cited|参考文献|引用文献)$/i;
+
+function extractReferenceSectionLines(markdown: string): string[] {
+  const lines = markdown
+    .replace(/^---\n[\s\S]*?\n---\n?/, '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const sectionLines: string[] = [];
+  let inSection = false;
+
+  for (const line of lines) {
+    const heading = HEADING_PATTERN.exec(line)?.[1];
+    if (heading !== undefined) {
+      // 去掉章节编号和强调符号，例如「7. References」「**参考文献**」。
+      const title = heading.replace(/[*_`]/g, '').replace(/^(?:[\dIVXivx]+[.、)]\s*|\d+\s+)/, '').trim();
+      inSection = REFERENCE_HEADING_PATTERN.test(title);
+      continue;
+    }
+
+    if (inSection) {
+      sectionLines.push(line);
+    }
+  }
+
+  return sectionLines;
+}
 const DOI_PATTERN = /\b(10\.\d{4,}\/[^\s,;]+)\b/;
 const ARXIV_PATTERN = /arXiv[:.\s]*(\d{4}\.\d{4,}(?:v\d+)?)/i;
 const YEAR_PATTERN_PAREN = /\((19\d{2}|20\d{2})\)/;

@@ -188,7 +188,8 @@ export async function importPdf(input: ImportPdfInput): Promise<ImportPdfResult>
     markdown: translated.markdown,
     vaultPath: input.config.vault.path,
     config: input.config.obsidian.autoLink,
-    excludeTargets
+    excludeTargets,
+    extraCandidates: referenceAliasDiscovery.aliases
   });
   const translatedBody = autoLinked.markdown;
   const translatedTitle = translationSkipped
@@ -310,10 +311,8 @@ export async function importPdf(input: ImportPdfInput): Promise<ImportPdfResult>
       documentRoot
     });
 
-    // 结构化参考文献：提取并创建桩笔记
-    const structuredRefs = extractStructuredReferences(
-      [linkedOriginalMarkdown, translated.markdown].join('\n\n')
-    );
+    // 结构化参考文献：只从原文的参考文献章节提取，译文里的同一条文献会被译成另一个标题，造成重复桩笔记。
+    const structuredRefs = extractStructuredReferences(linkedOriginalMarkdown);
     const stubResult = await createReferenceStubs({
       references: structuredRefs,
       citingPaperSlug: slug,
