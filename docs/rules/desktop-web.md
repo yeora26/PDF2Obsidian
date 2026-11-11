@@ -4,10 +4,10 @@
 
 ## Stack and layout
 
-- Next.js 15 App Router, React 19, plain CSS (`app/globals.css`), no UI library apart from `@radix-ui/react-dialog` (the onboarding dialog), no client state library.
-- Styling uses the design tokens at the top of `globals.css` (`--bg`, `--surface`, `--text-*`, `--accent*`, `--warn*`, `--danger*`, `--success*`, `--radius-*`, `--shadow-*`, `--ring`), with dark values under `prefers-color-scheme: dark`. Component rules reference tokens only; never hard-code a color, font size or radius.
+- Next.js 15 App Router, React 19, plain CSS (`app/globals.css`), no UI library apart from `@radix-ui/react-dialog` (onboarding and confirm dialogs), no client state library. The Markdown preview uses `react-markdown` + `remark-gfm` + `remark-math` + `rehype-katex` (`components/MarkdownView.tsx`).
+- Styling uses the design tokens at the top of `globals.css` (`--bg`, `--surface`, `--text-*`, `--accent*`, `--warn*`, `--danger*`, `--success*`, `--radius-*`, `--shadow-*`, `--ring`), with dark values under `prefers-color-scheme: dark` and again under `:root[data-theme="dark"]` for the manual theme toggle (change both blocks together). Component rules reference tokens only; never hard-code a color, font size or radius.
 - Pages: `/` → `LocalWorkspace` (task list, upload / link import, PDF preview, result tabs 译文 / 阅读材料 / 论文信息 / Bases), `/settings` → `SettingsWorkspace`. `OnboardingWizard` (steps 位置 / 解析 / AI / 输出) opens from `/` when config is missing or invalid.
-- API routes (all `runtime = 'nodejs'`): `GET/POST /api/config`, `GET/POST /api/tasks`, `GET/POST/DELETE /api/tasks/[id]`, `GET /api/tasks/[id]/pdf`, `GET /api/tasks/[id]/artifact?kind=`. Contract: [系统设计 §7](../zh/system-design.md#7-接口契约).
+- API routes (all `runtime = 'nodejs'`): `GET/POST /api/config`, `GET/POST /api/tasks`, `GET/POST/DELETE /api/tasks/[id]`, `GET /api/tasks/[id]/pdf`, `GET /api/tasks/[id]/artifact?kind=`, `GET /api/tasks/[id]/image?path=`. Contract: [系统设计 §7](../zh/system-design.md#7-接口契约).
 - Dev server: `pnpm dev:oss` (port 3000 pinned in `package.json`). In the Claude preview use `.claude/launch.json` → `desktop-web`.
 
 ## Task queue
@@ -19,7 +19,7 @@
 
 ## Rules
 
-- Server code reads files only through task results or config-derived paths. Never accept a client-supplied file path.
+- Server code reads files only through task results or config-derived paths. Never accept a client-supplied file path. The one bounded exception is `image?path=`: a relative path resolved against the task's note folder that must stay inside `<noteDir>/<vault.imageDirName>/` and have an image extension; keep both checks.
 - UI copy is Chinese, short, says what to do next; no raw stack traces in the UI.
 - Progress shows real stage states from the pipeline, not invented percentages beyond the existing per-stage estimate.
 - Do not add dependencies without need; use `pnpm add --filter @pdf2obsidian/desktop-web` and commit the lockfile.

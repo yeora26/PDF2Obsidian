@@ -100,7 +100,6 @@ export function OnboardingWizard({ config, open, onOpenChange, onSaved }: Onboar
           <div className="wizard-shell">
             <aside className="wizard-steps" aria-label="首次启动步骤">
               <div>
-                <p className="eyebrow">First Run</p>
                 <Title asChild>
                   <h2>首次启动向导</h2>
                 </Title>
@@ -116,7 +115,7 @@ export function OnboardingWizard({ config, open, onOpenChange, onSaved }: Onboar
                     key={item.key}
                   >
                     <button type="button" onClick={() => setStepIndex(index)}>
-                      <span>{index + 1}</span>
+                      <span>{index < stepIndex ? '✓' : index + 1}</span>
                       <strong>{item.label}</strong>
                     </button>
                   </li>

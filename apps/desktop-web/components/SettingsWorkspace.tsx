@@ -15,6 +15,8 @@ import {
   type WorkflowMode
 } from './shared/config-utils';
 import { ModeCard, SecretField, SelectField, TextField, ToggleField } from './shared/form-fields';
+import { ArrowLeftIcon } from './shared/icons';
+import { ThemeToggle } from './shared/ThemeToggle';
 import { aiServiceOptions, aiServicePresets, applyAiService, getAiServiceId } from './shared/ai-service-presets';
 
 interface ConfigResponse {
@@ -23,6 +25,14 @@ interface ConfigResponse {
   valid: boolean;
   error?: string;
 }
+
+const settingsSections = [
+  { id: 'settings-storage', label: '存放位置' },
+  { id: 'settings-workflow', label: '处理能力' },
+  { id: 'settings-parsing', label: 'PDF 解析' },
+  { id: 'settings-ai', label: 'AI 服务' },
+  { id: 'settings-output', label: '输出增强' }
+];
 
 export function SettingsWorkspace() {
   const [config, setConfig] = useState<ConfigResponse | undefined>();
@@ -67,48 +77,47 @@ export function SettingsWorkspace() {
 
   return (
     <main className="settings-page">
-      <header className="settings-header">
-        <div>
-          <p className="eyebrow">Settings</p>
-          <h1>本地设置</h1>
-          <p className="topbar-subtitle">设置只保存在当前电脑，用于本地 Web 和 CLI 共用。</p>
+      <header className="settings-topbar">
+        <a aria-label="返回工作台" className="icon-button" href="/" title="返回工作台"><ArrowLeftIcon /></a>
+        <div className="settings-topbar-title">
+          <h1>设置</h1>
+          <p>只保存在当前电脑，本地 Web 和命令行共用。</p>
         </div>
-        <div className="settings-header-actions">
-          <span className="status-badge" data-valid={config?.valid && issues.length === 0 ? 'true' : 'false'}>
-            {config?.valid && issues.length === 0 ? '可用' : '待完善'}
-          </span>
-          <a className="ghost-link" href="/">返回工作台</a>
-        </div>
+        <span className="settings-save-hint" data-tone={message && message !== '设置已保存' ? 'error' : undefined}>
+          {message ?? (issues.length ? `还有 ${issues.length} 项需要完善` : config?.exists ? '' : '尚未保存')}
+        </span>
+        <span className="status-badge" data-valid={config?.valid && issues.length === 0 ? 'true' : 'false'}>
+          {config?.valid && issues.length === 0 ? '可用' : '待完善'}
+        </span>
+        <ThemeToggle />
+        <button className="button-primary" type="button" onClick={saveConfig} disabled={busy}>
+          {busy ? '保存中…' : '保存设置'}
+        </button>
       </header>
 
       <div className="settings-layout">
         <aside className="settings-aside">
+          <nav aria-label="设置分区" className="settings-nav">
+            {settingsSections.map((section) => (
+              <a href={`#${section.id}`} key={section.id}>{section.label}</a>
+            ))}
+          </nav>
           <section className="settings-status-card">
-            <h2>{config?.exists ? '配置状态' : '首次配置'}</h2>
-            <p>{issues.length === 0 ? '必要信息已填写，可以保存后回到工作台上传 PDF。' : '先补齐必要信息，保存后即可开始处理。'}</p>
-            <div className="check-list">
-              {issues.length === 0 ? (
-                <span data-state="ok">必要信息已完整</span>
-              ) : issues.map((issue) => <span data-state="todo" key={issue}>{issue}</span>)}
-            </div>
+            <h2>{issues.length === 0 ? '必要信息已完整' : '还需完善'}</h2>
+            {issues.length === 0 ? (
+              <p>保存后即可回到工作台导入论文。</p>
+            ) : (
+              <div className="check-list">
+                {issues.map((issue) => <span data-state="todo" key={issue}>{issue}</span>)}
+              </div>
+            )}
           </section>
         </aside>
 
         <section className="settings-card">
-          <div className="panel-title">
-            <h2>处理配置</h2>
-            <span>{config?.exists ? '已创建本地配置' : '尚未保存'}</span>
-          </div>
           {config?.error ? <p className="error-text">{config.error}</p> : null}
           <ConfigForm data={configData} onChange={updateConfig} />
         </section>
-      </div>
-
-      <div className="settings-savebar">
-        <p className="hint">{message ?? (issues.length ? `还有 ${issues.length} 项需要完善` : '设置会保存到当前电脑')}</p>
-        <button className="primary-button compact" type="button" onClick={saveConfig} disabled={busy}>
-          {busy ? '保存中...' : '保存设置'}
-        </button>
       </div>
     </main>
   );
@@ -134,7 +143,7 @@ function ConfigForm({
 
   return (
     <div className="settings-form">
-      <section className="settings-group">
+      <section className="settings-group" id="settings-storage">
         <div className="settings-group-title">
           <div>
             <h3>存放位置</h3>
@@ -148,7 +157,7 @@ function ConfigForm({
         </div>
       </section>
 
-      <section className="settings-group">
+      <section className="settings-group" id="settings-workflow">
         <div className="settings-group-title">
           <div>
             <h3>处理能力</h3>
@@ -172,7 +181,7 @@ function ConfigForm({
         {workflowMode === 'custom' ? <p className="muted-note">当前是自定义能力组合，保存后会按下方开关执行。</p> : null}
       </section>
 
-      <section className="settings-group">
+      <section className="settings-group" id="settings-parsing">
         <div className="settings-group-title">
           <div>
             <h3>PDF 解析</h3>
@@ -208,7 +217,7 @@ function ConfigForm({
         </div>
       </section>
 
-      <section className="settings-group">
+      <section className="settings-group" id="settings-ai">
         <div className="settings-group-title">
           <div>
             <h3>AI 服务</h3>
@@ -236,7 +245,7 @@ function ConfigForm({
         {!translationEnabled && readingAssetsEnabled ? <p className="cost-note">正文翻译已关闭，但阅读材料仍会调用 AI。</p> : null}
       </section>
 
-      <section className="settings-group">
+      <section className="settings-group" id="settings-output">
         <div className="settings-group-title">
           <div>
             <h3>输出增强</h3>

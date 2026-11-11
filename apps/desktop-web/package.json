@@ -12,9 +12,14 @@
     "@pdf2obsidian/core": "workspace:*",
     "@pdf2obsidian/pipeline": "workspace:*",
     "@radix-ui/react-dialog": "^1.1.17",
+    "katex": "^0.19.1",
     "next": "15.4.11",
     "react": "19.2.7",
     "react-dom": "19.2.7",
+    "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
     "yaml": "^2.8.1"
   },
   "devDependencies": {

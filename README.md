@@ -43,7 +43,7 @@ flowchart LR
 | 🔗 | 自动双链 | 扫描已有 Vault 内容，为正文中的概念建立 WikiLink |
 | 🗃️ | Obsidian 导出 | 译文、原文、索引页、图片资源和 Bases 数据库 |
 | ✅ | 质量报告 | 检查缺失图片、元数据和阅读材料，写入 `report.json` |
-| 🖥️ | 本地 Web 工作台 | 配置向导、任务队列、PDF 预览与结果预览，支持暗色模式和快捷键 |
+| 🖥️ | 本地 Web 工作台 | 配置向导、任务队列、PDF 预览，结果预览支持公式 / 表格 / 图片，一键在 Obsidian 中打开，支持暗色模式和快捷键 |
 | ⌨️ | CLI 工作流 | 适合脚本化处理、批量导入和长期监听 inbox 目录 |
 
 ## 界面预览
@@ -52,11 +52,15 @@ flowchart LR
 
 <table>
   <tr>
+    <td width="50%"><img src="docs/images/workbench-formula.jpg" alt="译文预览：公式、图片、表格"><br><sub><b>译文预览</b>：公式、图片、表格按 Obsidian 中的效果渲染</sub></td>
     <td width="50%"><img src="docs/images/workbench-reading.jpg" alt="阅读材料：摘要、术语表、问答"><br><sub><b>阅读材料</b>：摘要 / 术语表 / 问答，一键切换</sub></td>
-    <td width="50%"><img src="docs/images/workbench-metadata.jpg" alt="论文信息"><br><sub><b>论文信息</b>：标题、作者、DOI、来源与关键词</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/workbench-dark.jpg" alt="暗色模式"><br><sub><b>暗色模式</b>：跟随系统自动切换</sub></td>
+    <td><img src="docs/images/workbench-metadata.jpg" alt="论文信息"><br><sub><b>论文信息</b>：标题、作者、DOI、来源与关键词</sub></td>
+    <td><img src="docs/images/workbench-bases.jpg" alt="Bases 数据库结构"><br><sub><b>Bases</b>：数据库包含的视图、列和排序</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/workbench-dark.jpg" alt="暗色模式"><br><sub><b>暗色模式</b>：跟随系统，也可手动切换</sub></td>
     <td><img src="docs/images/drag-and-drop.jpg" alt="拖入导入"><br><sub><b>拖入导入</b>：把 PDF 拖到窗口任意位置，可一次多个</sub></td>
   </tr>
   <tr>
@@ -125,7 +129,9 @@ PDF2OBSIDIAN_CONFIG=/path/to/pdf2obsidian.config.yaml pnpm dev:oss
 
 | 左栏 | 中栏 | 右栏 |
 | --- | --- | --- |
-| 上传 / 拖入 / 链接导入，任务列表按 全部 · 处理中 · 完成 · 失败 筛选，每个任务显示各阶段进度，失败可重试 | 原 PDF 预览；配置未完成时显示配置引导 | 译文、阅读材料（摘要 / 术语表 / 问答）、论文信息、Bases |
+| 上传 / 拖入 / 链接导入，任务列表按 全部 · 处理中 · 完成 · 失败 筛选，每个任务显示各阶段进度，失败可重试 | 原 PDF 预览；配置未完成时显示配置引导 | 译文、阅读材料（摘要 / 术语表 / 问答）、论文信息、Bases；可一键在 Obsidian 中打开当前笔记 |
+
+栏与栏之间的分隔线可以拖动调整宽度（双击恢复默认），左栏可以收起；左上角可在跟随系统、浅色、暗色之间切换主题。
 
 快捷键：
 

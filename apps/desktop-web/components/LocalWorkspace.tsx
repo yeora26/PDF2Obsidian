@@ -1,9 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import { DatabaseView } from './DatabaseView';
+import { MarkdownView } from './MarkdownView';
 import { OnboardingWizard, type OnboardingConfigResponse } from './OnboardingWizard';
-import { AlertIcon, FileTextIcon, LogoIcon, RefreshIcon, SettingsIcon, UploadIcon, WandIcon } from './shared/icons';
+import { ConfirmDialog } from './shared/ConfirmDialog';
+import { AlertIcon, ExternalLinkIcon, FileTextIcon, LogoIcon, PanelLeftIcon, RefreshIcon, SettingsIcon, UploadIcon, WandIcon } from './shared/icons';
+import { ThemeToggle } from './shared/ThemeToggle';
 
 type TaskStatus = 'queued' | 'running' | 'completed' | 'failed';
 type StepStatus = 'pending' | 'running' | 'completed' | 'failed' | 'skipped';
@@ -84,6 +88,17 @@ const outputViews: Array<{ kind: OutputViewKind; label: string; source: Artifact
   { kind: 'database', label: 'Bases', source: 'database' }
 ];
 
+const layoutStorageKey = 'pdf2obsidian.layout';
+const defaultRailWidth = 320;
+const railWidthRange = [248, 480] as const;
+const minPaneWidth = 320;
+
+interface LayoutState {
+  railWidth: number;
+  outputWidth?: number;
+  railCollapsed: boolean;
+}
+
 const taskFilters: Array<{ kind: TaskFilter; label: string }> = [
   { kind: 'all', label: '全部' },
   { kind: 'active', label: '处理中' },
@@ -108,6 +123,8 @@ export function LocalWorkspace() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [dragActive, setDragActive] = useState(false);
   const urlInputRef = useRef<HTMLInputElement>(null);
+  const [layout, setLayout] = useState<LayoutState>({ railWidth: defaultRailWidth, railCollapsed: false });
+  const [pendingDelete, setPendingDelete] = useState<LocalTask | undefined>();
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [urlInput, setUrlInput] = useState('');
   const [urlBusy, setUrlBusy] = useState(false);
@@ -133,6 +150,57 @@ export function LocalWorkspace() {
       setToasts((current) => current.filter((toast) => toast.id !== id));
     }, tone === 'error' ? 6000 : 3200);
   }, []);
+
+  useEffect(() => {
+    try {
+      const stored = JSON.parse(window.localStorage.getItem(layoutStorageKey) ?? 'null') as Partial<LayoutState> | null;
+      if (!stored) return;
+      setLayout({
+        railWidth: clamp(Number(stored.railWidth) || defaultRailWidth, railWidthRange[0], railWidthRange[1]),
+        outputWidth: typeof stored.outputWidth === 'number' ? stored.outputWidth : undefined,
+        railCollapsed: stored.railCollapsed === true
+      });
+    } catch {
+      // 布局记录损坏时使用默认布局
+    }
+  }, []);
+
+  const updateLayout = useCallback((patch: Partial<LayoutState>) => {
+    setLayout((current) => {
+      const next = { ...current, ...patch };
+      window.localStorage.setItem(layoutStorageKey, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  function startResize(event: ReactPointerEvent<HTMLDivElement>, target: 'rail' | 'output') {
+    event.preventDefault();
+    const handle = event.currentTarget;
+    try {
+      handle.setPointerCapture(event.pointerId);
+    } catch {
+      // 指针已失效时不捕获，拖动仍可在手柄范围内进行
+    }
+    handle.dataset.dragging = 'true';
+    const railWidth = layout.railCollapsed ? 0 : layout.railWidth;
+    function onMove(moveEvent: PointerEvent) {
+      if (target === 'rail') {
+        updateLayout({ railWidth: clamp(moveEvent.clientX, railWidthRange[0], railWidthRange[1]) });
+      } else {
+        const max = Math.max(minPaneWidth, window.innerWidth - railWidth - minPaneWidth);
+        updateLayout({ outputWidth: clamp(window.innerWidth - moveEvent.clientX, minPaneWidth, max) });
+      }
+    }
+    function onUp() {
+      delete handle.dataset.dragging;
+      handle.removeEventListener('pointermove', onMove);
+      handle.removeEventListener('pointerup', onUp);
+      handle.removeEventListener('pointercancel', onUp);
+    }
+    handle.addEventListener('pointermove', onMove);
+    handle.addEventListener('pointerup', onUp);
+    handle.addEventListener('pointercancel', onUp);
+  }
 
   useEffect(() => {
     void refreshConfig();
@@ -274,8 +342,7 @@ export function LocalWorkspace() {
   }
 
   async function deleteTask(task: LocalTask) {
-    const confirmed = window.confirm('删除后会移除本地任务记录和上传的 PDF，不会删除已经写入 Vault 的笔记产物。确定删除吗？');
-    if (!confirmed) return;
+    setPendingDelete(undefined);
     const response = await fetch(`/api/tasks/${task.id}`, { method: 'DELETE' });
     const payload = await response.json() as { error?: string };
     if (!response.ok) {
@@ -345,7 +412,7 @@ export function LocalWorkspace() {
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (onboardingOpen || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (onboardingOpen || pendingDelete || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
       const typing = target?.closest('input, textarea, select, [contenteditable="true"]');
       if (typing) {
@@ -375,6 +442,10 @@ export function LocalWorkspace() {
   });
 
   const hasOutput = selectedTaskHasOutput;
+  // 打开当前标签页对应的笔记；产物未加载或读取失败时退回索引页
+  const obsidianPath = selectedTask?.result
+    ? (artifact && !artifact.error && artifact.path ? artifact.path : selectedTask.result.indexNotePath)
+    : undefined;
   const taskSummary = getTaskSummary(tasks);
   const configMissing = Boolean(config && !config.valid);
   const openOnboarding = () => {
@@ -389,7 +460,15 @@ export function LocalWorkspace() {
     : undefined;
 
   return (
-    <main className="app-shell" data-with-output={hasOutput ? 'true' : 'false'}>
+    <main
+      className="app-shell"
+      data-rail={layout.railCollapsed ? 'collapsed' : 'open'}
+      data-with-output={hasOutput ? 'true' : 'false'}
+      style={{
+        '--rail-w': layout.railCollapsed ? '0px' : `${layout.railWidth}px`,
+        ...(layout.outputWidth ? { '--output-w': `${layout.outputWidth}px` } : {})
+      } as CSSProperties}
+    >
       <aside className="left-rail">
         <div className="rail-header">
           <div className="brand">
@@ -400,12 +479,16 @@ export function LocalWorkspace() {
             </div>
           </div>
           <div className="rail-actions">
+            <ThemeToggle />
             <button aria-label="打开首次启动向导" className="icon-button" title="首次启动向导" type="button" onClick={openOnboarding}>
               <WandIcon />
             </button>
             <a aria-label="设置" className="icon-button" href="/settings" title="设置">
               <SettingsIcon />
             </a>
+            <button aria-label="收起任务栏" className="icon-button" title="收起任务栏" type="button" onClick={() => updateLayout({ railCollapsed: true })}>
+              <PanelLeftIcon />
+            </button>
           </div>
         </div>
 
@@ -516,7 +599,7 @@ export function LocalWorkspace() {
                     </button>
                   ) : null}
                   {canDeleteTask(task) ? (
-                    <button className="mini-action danger" type="button" onClick={() => void deleteTask(task)}>
+                    <button className="mini-action danger" type="button" onClick={() => setPendingDelete(task)}>
                       删除
                     </button>
                   ) : null}
@@ -528,7 +611,22 @@ export function LocalWorkspace() {
       </aside>
 
       <section className="preview-pane" data-with-output={hasOutput ? 'true' : 'false'}>
+        {layout.railCollapsed ? null : (
+          <div
+            aria-label="拖动调整任务栏宽度，双击恢复默认"
+            aria-orientation="vertical"
+            className="pane-resizer"
+            role="separator"
+            onDoubleClick={() => updateLayout({ railWidth: defaultRailWidth })}
+            onPointerDown={(event) => startResize(event, 'rail')}
+          />
+        )}
         <PaneHeader
+          leading={layout.railCollapsed ? (
+            <button aria-label="展开任务栏" className="icon-button" title="展开任务栏" type="button" onClick={() => updateLayout({ railCollapsed: false })}>
+              <PanelLeftIcon />
+            </button>
+          ) : undefined}
           title="原文件"
           subtitle={selectedTask?.fileName ?? '选择或上传 PDF'}
         />
@@ -569,6 +667,14 @@ export function LocalWorkspace() {
 
       {hasOutput ? (
         <section className="output-pane">
+          <div
+            aria-label="拖动调整结果栏宽度，双击恢复默认"
+            aria-orientation="vertical"
+            className="pane-resizer"
+            role="separator"
+            onDoubleClick={() => updateLayout({ outputWidth: undefined })}
+            onPointerDown={(event) => startResize(event, 'output')}
+          />
           <PaneHeader title="输出结果" subtitle={selectedTask?.result?.slug ?? 'Markdown'}>
             {selectedTask ? <CompactStatus task={selectedTask} text={currentStatusText} /> : null}
           </PaneHeader>
@@ -589,6 +695,12 @@ export function LocalWorkspace() {
               </button>
             ))}
             </div>
+            {obsidianPath ? (
+              <a className="obsidian-link" href={`obsidian://open?path=${encodeURIComponent(obsidianPath)}`} title={obsidianPath}>
+                <ExternalLinkIcon />
+                在 Obsidian 中打开
+              </a>
+            ) : null}
           </div>
           {artifact?.error ? <p className="error-text">{artifact.error}</p> : null}
           <OutputContent
@@ -614,6 +726,14 @@ export function LocalWorkspace() {
           <div className="toast" data-tone={toast.tone} key={toast.id}>{toast.text}</div>
         ))}
       </div>
+      <ConfirmDialog
+        confirmLabel="删除任务"
+        description={`将移除「${pendingDelete?.fileName ?? ''}」的本地任务记录和上传的 PDF。已经写入 Obsidian Vault 的笔记不会被删除。`}
+        open={Boolean(pendingDelete)}
+        title="删除这个任务？"
+        onConfirm={() => { if (pendingDelete) void deleteTask(pendingDelete); }}
+        onOpenChange={(open) => { if (!open) setPendingDelete(undefined); }}
+      />
       <OnboardingWizard
         config={config}
         open={onboardingOpen}
@@ -654,17 +774,20 @@ function CompactStatus({ task, text }: { task?: LocalTask; text?: string }) {
 function PaneHeader({
   title,
   subtitle,
+  leading,
   children
 }: {
   title: string;
   subtitle: string;
+  leading?: ReactNode;
   children?: ReactNode;
 }) {
   return (
     <div className="pane-header">
-      <div>
+      {leading}
+      <div className="pane-heading">
         <h2>{title}</h2>
-        <p>{subtitle}</p>
+        <p title={subtitle}>{subtitle}</p>
       </div>
       {children ? <div className="pane-actions">{children}</div> : null}
     </div>
@@ -703,6 +826,7 @@ function OutputContent({
         </div>
         <MarkdownPreview
           content={artifact?.content}
+          taskId={selectedTask?.id}
           emptyTitle="暂无阅读材料"
           emptyText="开启“生成阅读材料”后，任务会额外生成摘要、术语表和问答。"
         />
@@ -714,10 +838,15 @@ function OutputContent({
     return <MetadataView content={artifact?.content} />;
   }
 
+  if (view === 'database') {
+    return <DatabaseView content={artifact?.content} />;
+  }
+
 
   return (
     <MarkdownPreview
       content={artifact?.content}
+      taskId={selectedTask?.id}
       emptyTitle="暂无输出内容"
       emptyText="任务完成后会在这里显示生成内容。"
     />
@@ -757,15 +886,16 @@ function MetadataView({ content }: { content?: string }) {
 
 function MarkdownPreview({
   content,
+  taskId,
   emptyText = '任务完成后会在这里显示生成内容。',
   emptyTitle = '暂无输出内容'
 }: {
   content?: string;
+  taskId?: string;
   emptyText?: string;
   emptyTitle?: string;
 }) {
   const displayContent = useMemo(() => stripFrontmatter(content ?? ''), [content]);
-  const blocks = useMemo(() => parseMarkdownBlocks(displayContent), [displayContent]);
 
   if (!displayContent) {
     return (
@@ -776,137 +906,7 @@ function MarkdownPreview({
     );
   }
 
-  return (
-    <article className="markdown-preview">
-      {blocks.map((block, index) => renderMarkdownBlock(block, index))}
-    </article>
-  );
-}
-
-type MarkdownBlock =
-  | { type: 'heading'; level: 1 | 2 | 3; text: string }
-  | { type: 'paragraph'; text: string }
-  | { type: 'list'; items: string[] }
-  | { type: 'code'; text: string }
-  | { type: 'quote'; text: string }
-  | { type: 'table'; text: string };
-
-function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
-  const lines = markdown.split(/\r?\n/);
-  const blocks: MarkdownBlock[] = [];
-  let index = 0;
-
-  while (index < lines.length) {
-    const line = lines[index] ?? '';
-    const trimmed = line.trim();
-
-    if (!trimmed) {
-      index += 1;
-      continue;
-    }
-
-    if (trimmed.startsWith('```')) {
-      const code: string[] = [];
-      index += 1;
-      while (index < lines.length && !(lines[index] ?? '').trim().startsWith('```')) {
-        code.push(lines[index] ?? '');
-        index += 1;
-      }
-      blocks.push({ type: 'code', text: code.join('\n') });
-      index += 1;
-      continue;
-    }
-
-    const heading = /^(#{1,3})\s+(.+)$/.exec(trimmed);
-    if (heading) {
-      blocks.push({
-        type: 'heading',
-        level: heading[1].length as 1 | 2 | 3,
-        text: heading[2] ?? ''
-      });
-      index += 1;
-      continue;
-    }
-
-    if (trimmed.startsWith('>')) {
-      const quotes: string[] = [];
-      while (index < lines.length && (lines[index] ?? '').trim().startsWith('>')) {
-        quotes.push((lines[index] ?? '').trim().replace(/^>\s?/, ''));
-        index += 1;
-      }
-      blocks.push({ type: 'quote', text: quotes.join('\n') });
-      continue;
-    }
-
-    if (/^[-*]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (index < lines.length) {
-        const item = (lines[index] ?? '').trim();
-        if (!/^[-*]\s+/.test(item) && !/^\d+\.\s+/.test(item)) break;
-        items.push(item.replace(/^[-*]\s+/, '').replace(/^\d+\.\s+/, ''));
-        index += 1;
-      }
-      blocks.push({ type: 'list', items });
-      continue;
-    }
-
-    if (trimmed.startsWith('|')) {
-      const table: string[] = [];
-      while (index < lines.length && (lines[index] ?? '').trim().startsWith('|')) {
-        table.push(lines[index] ?? '');
-        index += 1;
-      }
-      blocks.push({ type: 'table', text: table.join('\n') });
-      continue;
-    }
-
-    const paragraph: string[] = [];
-    while (index < lines.length) {
-      const current = lines[index] ?? '';
-      const currentTrimmed = current.trim();
-      if (!currentTrimmed) break;
-      if (
-        currentTrimmed.startsWith('```') ||
-        currentTrimmed.startsWith('>') ||
-        currentTrimmed.startsWith('|') ||
-        /^#{1,3}\s+/.test(currentTrimmed) ||
-        /^[-*]\s+/.test(currentTrimmed) ||
-        /^\d+\.\s+/.test(currentTrimmed)
-      ) {
-        break;
-      }
-      paragraph.push(currentTrimmed);
-      index += 1;
-    }
-    blocks.push({ type: 'paragraph', text: paragraph.join(' ') });
-  }
-
-  return blocks;
-}
-
-function renderMarkdownBlock(block: MarkdownBlock, index: number) {
-  if (block.type === 'heading') {
-    const Tag = `h${block.level}` as 'h1' | 'h2' | 'h3';
-    return <Tag key={index}>{block.text}</Tag>;
-  }
-
-  if (block.type === 'list') {
-    return <ul key={index}>{block.items.map((item, itemIndex) => <li key={itemIndex}>{item}</li>)}</ul>;
-  }
-
-  if (block.type === 'code') {
-    return <pre className="md-code" key={index}>{block.text}</pre>;
-  }
-
-  if (block.type === 'quote') {
-    return <blockquote key={index}>{block.text}</blockquote>;
-  }
-
-  if (block.type === 'table') {
-    return <pre className="md-table" key={index}>{block.text}</pre>;
-  }
-
-  return <p key={index}>{block.text}</p>;
+  return <MarkdownView content={displayContent} taskId={taskId} />;
 }
 
 interface MetadataRow {
@@ -1018,6 +1018,10 @@ function getTaskSummary(tasks: LocalTask[]): Record<TaskFilter, number> {
     completed: tasks.filter((task) => task.status === 'completed').length,
     failed: tasks.filter((task) => task.status === 'failed').length
   };
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
 }
 
 function isPdfFile(file: File): boolean {
