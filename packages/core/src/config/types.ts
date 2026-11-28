@@ -1,4 +1,4 @@
-import type { TextGenerationProvider } from '@pdf2obsidian/providers';
+import type { TextGenerationProvider } from '../llm/types.js';
 
 export interface AppConfig {
   vault: VaultConfig;
@@ -30,6 +30,8 @@ export interface MineruConfig {
   formula?: boolean | undefined;
   table?: boolean | undefined;
   imageAnalysis?: boolean | undefined;
+  /** 输入为 arXiv 论文时优先尝试 arXiv 官方 HTML 直转，失败再回退 MinerU */
+  preferArxivHtml?: boolean | undefined;
 }
 
 export interface TranslationConfig {
@@ -42,6 +44,10 @@ export interface TranslationConfig {
   apiKey?: string | undefined;
   systemPrompt: string;
   chunkCharLimit: number;
+  concurrency?: number | undefined;
+  skipReferences?: boolean | undefined;
+  glossaryFirst?: boolean | undefined;
+  bilingual?: boolean | undefined;
   cacheDir: string;
   maxRetries: number;
 }

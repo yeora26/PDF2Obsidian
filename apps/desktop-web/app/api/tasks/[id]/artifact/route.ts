@@ -1,13 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { NextResponse } from 'next/server';
-import type { ImportPdfResult } from '@pdf2obsidian/pipeline';
+import type { ImportPdfResult } from '@pdf2obsidian/core';
 import { loadLocalAppConfig } from '../../../../../lib/config';
 import { getLocalTask } from '../../../../../lib/local-tasks';
 
 export const runtime = 'nodejs';
 
-const artifactKinds = ['original', 'translated', 'index', 'database', 'summary', 'terms', 'qa'] as const;
+const artifactKinds = ['original', 'translated', 'bilingual', 'index', 'database', 'summary', 'terms', 'qa'] as const;
 type ArtifactKind = typeof artifactKinds[number];
 
 export async function GET(
@@ -54,6 +54,7 @@ function parseArtifactKind(value: string | null): ArtifactKind | undefined {
 async function resolveArtifactPath(result: ImportPdfResult, kind: ArtifactKind | null): Promise<string | undefined> {
   if (kind === 'original') return result.originalNotePath;
   if (kind === 'translated') return result.translatedNotePath;
+  if (kind === 'bilingual') return result.bilingualNotePath;
   if (kind === 'index') return result.indexNotePath;
   if (kind === 'database') return result.databaseNotePath;
   if (kind === 'summary' || kind === 'terms' || kind === 'qa') {

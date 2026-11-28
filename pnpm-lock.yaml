@@ -20,12 +20,6 @@ importers:
       '@pdf2obsidian/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@pdf2obsidian/pipeline':
-        specifier: workspace:*
-        version: link:../../packages/pipeline
-      '@pdf2obsidian/tasks':
-        specifier: workspace:*
-        version: link:../../packages/tasks
       commander:
         specifier: ^14.0.0
         version: 14.0.3
@@ -45,9 +39,6 @@ importers:
       '@pdf2obsidian/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@pdf2obsidian/pipeline':
-        specifier: workspace:*
-        version: link:../../packages/pipeline
       '@radix-ui/react-dialog':
         specifier: ^1.1.17
         version: 1.1.17(@types/react-dom@19.2.3(@types/react@19.2.16))(@types/react@19.2.16)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -94,9 +85,6 @@ importers:
 
   packages/core:
     dependencies:
-      '@pdf2obsidian/providers':
-        specifier: workspace:*
-        version: link:../providers
       fflate:
         specifier: ^0.8.3
         version: 0.8.3
@@ -106,47 +94,6 @@ importers:
       zod:
         specifier: ^4.0.0
         version: 4.4.3
-    devDependencies:
-      '@types/node':
-        specifier: ^24.0.0
-        version: 24.12.4
-      typescript:
-        specifier: ^5.8.0
-        version: 5.9.3
-
-  packages/pipeline:
-    dependencies:
-      '@pdf2obsidian/core':
-        specifier: workspace:*
-        version: link:../core
-    devDependencies:
-      '@types/node':
-        specifier: ^24.0.0
-        version: 24.12.4
-      typescript:
-        specifier: ^5.8.0
-        version: 5.9.3
-
-  packages/providers:
-    devDependencies:
-      '@types/node':
-        specifier: ^24.0.0
-        version: 24.12.4
-      typescript:
-        specifier: ^5.8.0
-        version: 5.9.3
-
-  packages/tasks:
-    dependencies:
-      '@pdf2obsidian/core':
-        specifier: workspace:*
-        version: link:../core
-      '@pdf2obsidian/pipeline':
-        specifier: workspace:*
-        version: link:../pipeline
-      yaml:
-        specifier: ^2.8.1
-        version: 2.9.0
     devDependencies:
       '@types/node':
         specifier: ^24.0.0

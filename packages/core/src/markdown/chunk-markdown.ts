@@ -2,6 +2,17 @@ export interface MarkdownChunk {
   index: number;
   headingPath: string[];
   content: string;
+  /** 是否属于参考文献章节（References / Bibliography / 参考文献） */
+  isReferences?: boolean | undefined;
+}
+
+const REFERENCES_HEADING_PATTERN = /^(?:\d+(?:\.\d+)*\.?\s+|\[?\d+\]?\s+|[ivxlcdm]+\.\s+)?(references|bibliography|works\s+cited|literature\s+cited|参考文献)$/i;
+
+/**
+ * 判断标题路径是否位于参考文献章节内。
+ */
+export function isReferencesHeadingPath(headingPath: string[]): boolean {
+  return headingPath.some((heading) => REFERENCES_HEADING_PATTERN.test(heading.trim()));
 }
 
 /**
@@ -22,11 +33,13 @@ export function chunkMarkdown(markdown: string, chunkCharLimit: number): Markdow
     }
 
     const pieces = splitLargeSection(section.content, chunkCharLimit);
+    const isReferences = isReferencesHeadingPath(currentHeadingPath);
     for (const piece of pieces) {
       rawChunks.push({
         index: rawChunks.length,
         headingPath: currentHeadingPath,
-        content: piece
+        content: piece,
+        isReferences
       });
     }
   }
@@ -132,18 +145,21 @@ function mergeSmallChunks(chunks: MarkdownChunk[], chunkCharLimit: number): Mark
   let current: MarkdownChunk | undefined;
 
   // MinerU 输出常出现短标题/短段落，合并小块可以减少模型调用次数并保留局部上下文。
+  // 参考文献章节与正文不跨边界合并，方便翻译时直接跳过参考文献节。
   for (const chunk of chunks) {
     if (!current) {
       current = {
         index: 0,
         headingPath: chunk.headingPath,
-        content: chunk.content
+        content: chunk.content,
+        isReferences: chunk.isReferences
       };
       continue;
     }
 
+    const sameKind = Boolean(current.isReferences) === Boolean(chunk.isReferences);
     const candidate = `${current.content}\n\n${chunk.content}`;
-    if (candidate.length <= chunkCharLimit) {
+    if (sameKind && candidate.length <= chunkCharLimit) {
       current = {
         ...current,
         headingPath: mergeHeadingPaths(current.headingPath, chunk.headingPath),
@@ -156,7 +172,8 @@ function mergeSmallChunks(chunks: MarkdownChunk[], chunkCharLimit: number): Mark
     current = {
       index: 0,
       headingPath: chunk.headingPath,
-      content: chunk.content
+      content: chunk.content,
+      isReferences: chunk.isReferences
     };
   }
 

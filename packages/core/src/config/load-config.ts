@@ -74,7 +74,8 @@ const configSchema = z.object({
     modelSource: z.string().min(1).optional(),
     formula: z.boolean().optional(),
     table: z.boolean().optional(),
-    imageAnalysis: z.boolean().optional()
+    imageAnalysis: z.boolean().optional(),
+    preferArxivHtml: z.boolean().default(true)
   }),
   translation: z.preprocess((value) => {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
@@ -95,6 +96,10 @@ const configSchema = z.object({
     apiKey: z.string().min(1).optional(),
     systemPrompt: z.string().min(1),
     chunkCharLimit: z.number().int().positive().default(24000),
+    concurrency: z.number().int().min(1).max(16).default(3),
+    skipReferences: z.boolean().default(true),
+    glossaryFirst: z.boolean().default(true),
+    bilingual: z.boolean().default(false),
     cacheDir: z.string().min(1).default('.pipeline/core-cache'),
     maxRetries: z.number().int().min(1).default(3)
   }).refine((value) => value.provider === 'ollama' || !value.enabled || Boolean(value.apiKeyEnv || value.apiKey), {
@@ -249,7 +254,14 @@ export async function loadConfig(configPath: string): Promise<AppConfig> {
   const absoluteConfigPath = resolve(configPath);
   const raw = await readFile(absoluteConfigPath, 'utf8');
   const parsed = YAML.parse(raw);
-  return resolveConfigPaths(configSchema.parse(parsed), dirname(absoluteConfigPath));
+  return parseConfigObject(parsed, dirname(absoluteConfigPath));
+}
+
+/**
+ * 直接从内存对象校验并补全配置（供 Web 设置页保存前校验使用，无需写临时文件）。
+ */
+export function parseConfigObject(raw: unknown, baseDir: string): AppConfig {
+  return resolveConfigPaths(configSchema.parse(raw), baseDir);
 }
 
 /**

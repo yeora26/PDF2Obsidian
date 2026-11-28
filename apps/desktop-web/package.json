@@ -10,7 +10,6 @@
   },
   "dependencies": {
     "@pdf2obsidian/core": "workspace:*",
-    "@pdf2obsidian/pipeline": "workspace:*",
     "@radix-ui/react-dialog": "^1.1.17",
     "katex": "^0.19.1",
     "next": "15.4.11",

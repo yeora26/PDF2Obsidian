@@ -1,8 +1,16 @@
 import { Command } from 'commander';
 import { dirname, join, resolve } from 'node:path';
-import { loadConfig } from '@pdf2obsidian/core';
-import { importPdf, resolvePdfSource } from '@pdf2obsidian/pipeline';
-import { formatTaskLine, getPipelineTask, listPipelineTasks, retryPipelineTask, runPdfBatch, watchPdfInbox } from '@pdf2obsidian/tasks';
+import {
+  formatTaskLine,
+  getPipelineTask,
+  importPdf,
+  listPipelineTasks,
+  loadConfig,
+  resolvePdfSource,
+  retryPipelineTask,
+  runPdfBatch,
+  watchPdfInbox
+} from '@pdf2obsidian/core';
 
 // pnpm --filter 会把工作目录切到 apps/cli；INIT_CWD 是用户实际执行命令的目录，命令行参数里的相对路径按它解析。
 const invocationDir = process.env.INIT_CWD ?? process.cwd();
@@ -34,6 +42,7 @@ program
 
     const result = await importPdf({
       pdfPath: resolved.pdfPath,
+      arxivId: resolved.arxivId,
       config
     });
 

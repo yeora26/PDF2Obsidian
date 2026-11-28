@@ -4,29 +4,30 @@
 
 ## Where code goes
 
-pnpm workspace (`pnpm-workspace.yaml`: `apps/*`, `packages/*`), TypeScript ESM, Node >= 20. Packages build with `tsc` to `dist/`; apps import the built `dist`, so run `pnpm build:packages` after changing a package.
+pnpm workspace (`pnpm-workspace.yaml`: `apps/*`, `packages/*`), TypeScript ESM, Node >= 20. `@pdf2obsidian/core` builds with `tsc` to `dist/`; apps import the built `dist`, so run `pnpm build:packages` after changing `packages/core`.
 
 | Path | Owns | Does not own |
 | --- | --- | --- |
-| `packages/providers` | Text-generation clients: `openai-compatible`, `ollama`, `createTextGenerationClient` | Prompts, retries, caching |
-| `packages/core/src/config` | `AppConfig` types and the zod schema / defaults (`load-config.ts`) | Reading env vars for keys at runtime |
-| `packages/core/src/storage` | File helpers, MinerU runner (`mineru-runner.ts`: official API, HTTP service, CLI) | — |
-| `packages/core/src/markdown`, `translation` | Heading-aware chunking, chunked translation with cache and retry | — |
+| `packages/core/src/config` | `AppConfig` types, zod schema & defaults (`load-config.ts`), AI presets (`ai-presets.ts`, exported via `@pdf2obsidian/core/presets`), runtime validation (`runtime-validation.ts`) | — |
+| `packages/core/src/llm` | Unified text-generation clients (`openai-compatible`, `ollama`, `http-client`, `createTextGenerationClient`) | Prompts, caching |
+| `packages/core/src/storage` | File helpers, unified `parseDocument` (`document-parser.ts`), arXiv HTML direct converter (`arxiv-html-parser.ts`), MinerU runner (`mineru-runner.ts`) | — |
+| `packages/core/src/markdown`, `translation` | Heading-aware chunking (with `References` detection), glossary-first extraction, concurrent chunked translation with cache/retry/structure-guard, bilingual output | — |
 | `packages/core/src/metadata` | Metadata extraction from Markdown, CrossRef / OpenAlex enrichment, EasyScholar journal metrics (SQLite cache), citation formats, overrides | — |
 | `packages/core/src/reading` | 摘要 / 术语表 / 问答 generation with its own cache | — |
-| `packages/core/src/obsidian` | Auto WikiLinks, reference alias discovery, structured references and stub notes, note export, Bases file | — |
+| `packages/core/src/obsidian` | Auto WikiLinks, reference alias discovery, structured references and stub notes, note export (original / zh / bilingual / index), Bases file | — |
+| `packages/core/src/pipeline` | `importPdf` orchestrator, `resolvePdfSource` (local / arXiv / DOI / URL), `cleanManagedDocumentFiles`, `buildIndexNoteBody` | Task persistence |
+| `packages/core/src/tasks` | Unified task store (`state.yaml` per task, shared by CLI & Web), batch pool, retry, inbox watch | Web HTTP routes |
 | `packages/core/src/quality`, `utils` | `report.json`; slug, hash, language detection, frontmatter, link rewriting | — |
-| `packages/pipeline` | `importPdf` (the six stages), `resolvePdfSource` (local / arXiv / DOI / URL) | Task persistence |
-| `packages/tasks` | CLI task store (`state.yaml` per task), batch pool, retry, inbox watch, `runCoreImportTask` event adapter | Web task queue |
+| `packages/core/test` | Node built-in unit tests (`pnpm test`) | — |
 | `apps/cli` | `commander` entry (`src/cli/main.ts`): `import`, `batch`, `watch`, `tasks list/show/retry` | Business logic |
-| `apps/desktop-web` | Next.js 15 App Router workbench: `app/` pages and `app/api/*` routes, `components/`, `lib/` (config IO, local task queue, error diagnosis, paths) | Pipeline stages |
+| `apps/desktop-web` | Next.js 15 App Router workbench: `app/` pages and `app/api/*` routes, `components/` (`workspace/TaskRail`, `workspace/OutputPane`, etc.), `lib/` (thin config & task adapters, error diagnostics, paths) | Pipeline stages |
 | `docs/` | `zh/` (source), `en/` (mirror), `rules/` (agent-facing) | — |
 
-Dependency direction: `providers` ← `core` ← `pipeline` ← `tasks` ← apps. Never import an app from a package, or `tasks` from `pipeline`.
+Dependency direction: `packages/core` ← `apps/*`. Never import an app from `packages/core`.
 
 ## Runtime and generated paths (git-ignored, never commit)
 
-`.pipeline/` (MinerU output, caches, tasks, uploads, SQLite), `node_modules/`, `dist/`, `.next/`, `*.tsbuildinfo`, `*.sqlite`, `*.db`, `pdf2obsidian.config.yaml`, `.env*` (except `.env.example`), `output/`.
+`.pipeline/` (MinerU/arXiv output, caches, tasks, uploads, SQLite), `node_modules/`, `dist/`, `.next/`, `*.tsbuildinfo`, `*.sqlite`, `*.db`, `pdf2obsidian.config.yaml`, `.env*` (except `.env.example`), `output/`.
 
 - `pnpm dev:cli` and `pnpm dev:oss` run inside `apps/cli` / `apps/desktop-web` (pnpm `--filter`), not the repo root. So never resolve a user path against `process.cwd()`: config paths resolve against the config file's dir (`loadConfig`), CLI arguments against `INIT_CWD`, web data against the workspace root (`lib/paths.ts`).
 - Scratch files, sample PDFs and experiment output go in a temp dir outside the repo.
@@ -35,5 +36,5 @@ Dependency direction: `providers` ← `core` ← `pipeline` ← `tasks` ← apps
 ## Naming
 
 - Files `kebab-case.ts`; React components `PascalCase.tsx` in `apps/desktop-web/components/`.
-- Packages are `@pdf2obsidian/<name>`; each exports through `src/index.ts`.
+- Core package is `@pdf2obsidian/core` (exports `.` and browser-safe `./presets`).
 - Config keys are `camelCase` under an existing top-level section; secret keys are referenced by env-var name in a `*Env` key.

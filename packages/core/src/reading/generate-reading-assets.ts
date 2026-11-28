@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import type { ReadingAssetsConfig, TranslationConfig } from '../config/types.js';
 import { ensureDirectory, pathExists, readTextFile, writeTextFile } from '../storage/file-system.js';
 import { createFrontmatter } from '../utils/frontmatter.js';
-import { createTextGenerationClient, type TextGenerationClient } from '@pdf2obsidian/providers';
+import { createTextGenerationClient } from '../llm/create-text-generation-client.js';
+import type { TextGenerationClient } from '../llm/types.js';
 
 // 生成阅读材料的输入
 export interface GenerateReadingAssetsInput {

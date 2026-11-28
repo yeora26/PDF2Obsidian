@@ -40,6 +40,8 @@ mineru:
   table: false
   # 图片分析开关（调用 VLM 分析图片内容）
   imageAnalysis: false
+  # 输入为 arXiv 论文时优先使用 arXiv 官方 HTML 直转（免 API/免模型，失败时自动回退 MinerU）
+  preferArxivHtml: true
 
 # AI 翻译配置
 translation:
@@ -59,6 +61,14 @@ translation:
   apiKeyEnv: DEEPSEEK_API_KEY
   # 每个翻译分块的最大字符数
   chunkCharLimit: 24000
+  # 分块并发翻译数量（云端 API 推荐 3-5，Ollama 本地模型建议设为 1）
+  concurrency: 3
+  # 是否自动跳过末尾 References / 参考文献 章节，保留原文以节省 Token
+  skipReferences: true
+  # 翻译前是否先基于标题、摘要与小节名抽取术语表并注入提示词以统一全文译名
+  glossaryFirst: true
+  # 是否额外生成中英双语对照笔记（<slug>.bilingual.md，中文为主 + 可折叠原文）
+  bilingual: false
   # 翻译缓存目录（命中缓存可避免重复调用 LLM）
   cacheDir: .pipeline/core-cache
   # 翻译失败时的最大重试次数

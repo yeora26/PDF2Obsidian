@@ -39,6 +39,7 @@ export async function createQualityReport(input: {
   metadataSources: string[];
   metadataWarnings: string[];
   metadataCacheHits: string[];
+  translationWarnings?: string[] | undefined;
   readingAssets: Array<{
     cacheHit: boolean;
     warnings: string[];
@@ -59,7 +60,8 @@ export async function createQualityReport(input: {
 
   validateFrontmatter(input.originalNote, 'original', warnings);
   validateFrontmatter(input.translatedNote, 'translated', warnings);
-  // metadata/reading 的 warning 统一汇入报告，UI 可以直接显示“需要检查”的原因。
+  // metadata/reading/translation 的 warning 统一汇入报告，UI 可以直接显示“需要检查”的原因。
+  warnings.push(...(input.translationWarnings ?? []).map((warning) => `Translation warning: ${warning}`));
   warnings.push(...input.metadataWarnings.map((warning) => `Metadata warning: ${warning}`));
   warnings.push(...input.readingAssets.flatMap((asset) => asset.warnings.map((warning) => `Reading asset warning: ${warning}`)));
 

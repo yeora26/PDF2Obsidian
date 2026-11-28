@@ -26,9 +26,9 @@ Global rules and reading map for coding agents working on PDF2Obsidian (a local-
 
 ## Global hard constraints
 
-1. **The pipeline lives in packages, not apps.** `importPdf` in `packages/pipeline` is the single import path for CLI and Web. Apps call it; they do not re-implement stages. Shared logic goes in `packages/core`.
+1. **The pipeline lives in packages, not apps.** `importPdf` in `packages/core/src/pipeline` is the single import path for CLI and Web. Apps call it; they do not re-implement stages. All shared logic lives in `packages/core`.
 2. **Never break caches or output paths by accident.** Translation and reading-asset cache keys, the MinerU `runId`, the task id and the note `slug` decide what is re-parsed, re-translated (paid API calls) and where notes land in the user's Vault. Changing their inputs must be intentional and said so (see [pipeline](docs/rules/pipeline.md#caches-and-identities)).
-3. **The user's Vault is user data.** Only write inside `<vault>/<documentDir>/`. `normalize` deletes `<documentDir>/<slug>/` before rewriting it; never widen what gets deleted, and never touch notes outside the paper folder except reference stubs and the Bases file.
+3. **The user's Vault is user data.** Only write inside `<vault>/<documentDir>/`. `normalize` only cleans managed artifacts inside `<documentDir>/<slug>/` and preserves user-authored notes; never widen what gets deleted, and never touch notes outside the paper folder except reference stubs and the Bases file.
 4. **Config has one schema.** `packages/core/src/config/load-config.ts` (zod) is the source of defaults and validation; `pdf2obsidian.config.example.yaml` documents every key with a Chinese comment. Change both together (see [config](docs/rules/config.md)).
 5. **Secrets never enter the repo.** Keys and tokens come from env vars named in config (`*Env`); `pdf2obsidian.config.yaml`, `.env*` and `.pipeline/` are git-ignored. Never commit, log or echo a key.
 6. **Spec and code move together.** When behaviour, config keys, API fields, CLI options or defaults change on purpose, update the owning doc section (zh and en) in the same commit. Report conflicts between docs and code instead of silently picking one; known ones are listed in [系统设计 §9](docs/zh/system-design.md#9-已知问题与文档代码差异).

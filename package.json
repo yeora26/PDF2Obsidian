@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build:packages": "pnpm -r --filter \"./packages/**\" build",
+    "test": "pnpm build:packages && node --test packages/core/test/*.test.ts",
     "dev:cli": "pnpm build:packages && pnpm --filter @pdf2obsidian/cli dev",
     "build:cli": "pnpm build:packages && pnpm --filter @pdf2obsidian/cli build",
     "dev:oss": "pnpm build:packages && pnpm --filter @pdf2obsidian/desktop-web dev",

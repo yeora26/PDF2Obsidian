@@ -250,8 +250,6 @@ flowchart LR
 
 | # | 现象 | 代码位置 |
 | --- | --- | --- |
-| 1 | 命令行与 Web 各有一套任务记录，互不可见；Web 任务不按内容哈希复用，也没有并发上限 | `packages/tasks`、`apps/desktop-web/lib/local-tasks.ts` |
-| 2 | 重新导入同一篇论文会先清空论文目录，目录内用户自己添加的文件会被删除 | `import-pdf.ts`（normalize） |
-| 3 | 续跑时元数据补全、自动双链、阅读材料仍会重新执行（依赖各自缓存避免重复调用） | `import-pdf.ts` |
-| 4 | MinerU Token 除环境变量外，还从**进程工作目录**下的 `.env.local`、`.env` 读取，而不是配置文件目录；Web 端由 Next.js 自动加载 `apps/desktop-web/.env*` 到环境变量 | `mineru-runner.ts` |
-| 5 | 不经 pnpm / npm 直接运行编译后的命令行（`node apps/cli/dist/...`）时没有 `INIT_CWD`，命令参数按进程工作目录解析 | `apps/cli/src/cli/main.ts` |
+| 1 | 续跑时元数据补全、自动双链、阅读材料仍会重新执行（依赖各自缓存避免重复调用） | `packages/core/src/pipeline/import-pdf.ts` |
+| 2 | MinerU Token 除环境变量外，还从**进程工作目录**下的 `.env.local`、`.env` 读取，而不是配置文件目录；Web 端由 Next.js 自动加载 `apps/desktop-web/.env*` 到环境变量 | `packages/core/src/storage/mineru-runner.ts` |
+| 3 | 不经 pnpm / npm 直接运行编译后的命令行（`node apps/cli/dist/...`）时没有 `INIT_CWD`，命令参数按进程工作目录解析 | `apps/cli/src/cli/main.ts` |

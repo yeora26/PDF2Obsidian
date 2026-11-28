@@ -1,116 +1,38 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { DatabaseView } from './DatabaseView';
-import { MarkdownView } from './MarkdownView';
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import { OnboardingWizard, type OnboardingConfigResponse } from './OnboardingWizard';
 import { ConfirmDialog } from './shared/ConfirmDialog';
-import { AlertIcon, ExternalLinkIcon, FileTextIcon, LogoIcon, PanelLeftIcon, RefreshIcon, SettingsIcon, UploadIcon, WandIcon } from './shared/icons';
-import { ThemeToggle } from './shared/ThemeToggle';
-
-type TaskStatus = 'queued' | 'running' | 'completed' | 'failed';
-type StepStatus = 'pending' | 'running' | 'completed' | 'failed' | 'skipped';
-type ArtifactKind = 'original' | 'translated' | 'index' | 'database' | 'summary' | 'terms' | 'qa';
-type OutputViewKind = 'translated' | 'reading' | 'metadata' | 'database';
-type ReadingKind = 'summary' | 'terms' | 'qa';
-type TaskFilter = 'all' | 'active' | 'completed' | 'failed';
-type ToastTone = 'info' | 'success' | 'error';
-
-interface Toast {
-  id: number;
-  text: string;
-  tone: ToastTone;
-}
+import { AlertIcon, FileTextIcon, PanelLeftIcon, UploadIcon } from './shared/icons';
+import { OutputPane, PaneHeader } from './workspace/OutputPane';
+import { TaskRail } from './workspace/TaskRail';
+import {
+  clamp,
+  formatStepStatus,
+  getPdfPreviewSrc,
+  getTaskSummary,
+  isPdfFile,
+  matchesTaskFilter,
+  outputViews,
+  stepLabels,
+  type ArtifactKind,
+  type ArtifactState,
+  type LayoutState,
+  type LocalTask,
+  type OutputViewKind,
+  type ReadingKind,
+  type TaskFilter,
+  type Toast,
+  type ToastTone
+} from './workspace/types';
 
 type ConfigResponse = OnboardingConfigResponse;
-
-interface LocalTaskStep {
-  step: string;
-  status: StepStatus;
-  message?: string;
-}
-
-interface LocalTask {
-  id: string;
-  fileName: string;
-  pdfPath: string;
-  status: TaskStatus;
-  progress: number;
-  createdAt?: string;
-  updatedAt?: string;
-  startedAt?: string;
-  finishedAt?: string;
-  error?: string;
-  result?: {
-    slug: string;
-    qualityStatus?: 'completed' | 'needs_review';
-    qualityWarningCount?: number;
-    originalNotePath?: string;
-    translatedNotePath: string;
-    indexNotePath: string;
-    databaseNotePath?: string;
-    configSummary?: {
-      mineruMode: string;
-      mineruBackend: string;
-      translationEnabled: boolean;
-      translationSkipped?: boolean;
-      translationProvider?: string;
-      translationModel?: string;
-      readingAssetsEnabled?: boolean;
-    };
-  };
-  steps: LocalTaskStep[];
-  logs: string[];
-}
-
-interface ArtifactState {
-  kind: ArtifactKind;
-  view: OutputViewKind;
-  path?: string;
-  content?: string;
-  error?: string;
-}
-
-const stepLabels: Record<string, string> = {
-  upload: '读取论文',
-  mineru: '提取内容',
-  normalize: '整理结构',
-  translate: '生成译文',
-  obsidian_export: '写入笔记',
-  quality_check: '质量检查'
-};
-
-const outputViews: Array<{ kind: OutputViewKind; label: string; source: ArtifactKind }> = [
-  { kind: 'translated', label: '译文', source: 'translated' },
-  { kind: 'reading', label: '阅读材料', source: 'summary' },
-  { kind: 'metadata', label: '论文信息', source: 'index' },
-  { kind: 'database', label: 'Bases', source: 'database' }
-];
 
 const layoutStorageKey = 'pdf2obsidian.layout';
 const defaultRailWidth = 320;
 const railWidthRange = [248, 480] as const;
 const minPaneWidth = 320;
-
-interface LayoutState {
-  railWidth: number;
-  outputWidth?: number;
-  railCollapsed: boolean;
-}
-
-const taskFilters: Array<{ kind: TaskFilter; label: string }> = [
-  { kind: 'all', label: '全部' },
-  { kind: 'active', label: '处理中' },
-  { kind: 'completed', label: '完成' },
-  { kind: 'failed', label: '失败' }
-];
-
-const readingViews: Array<{ kind: ReadingKind; label: string; desc: string }> = [
-  { kind: 'summary', label: '摘要', desc: '核心观点' },
-  { kind: 'terms', label: '术语表', desc: '关键概念' },
-  { kind: 'qa', label: '问答', desc: '复习问题' }
-];
 
 export function LocalWorkspace() {
   const [config, setConfig] = useState<ConfigResponse | undefined>();
@@ -135,13 +57,16 @@ export function LocalWorkspace() {
   }, [selectedTaskId, tasks]);
   const selectedTaskHasOutput = Boolean(selectedTask?.result);
   const translationSkipped = selectedTask?.result?.configSummary?.translationSkipped === true;
+  const hasBilingual = Boolean(selectedTask?.result?.bilingualNotePath);
+
   const visibleOutputViews = useMemo(() => {
     return outputViews.filter((view) => {
       if (view.kind === 'database' && !selectedTask?.result?.databaseNotePath) return false;
       if (view.kind === 'translated' && translationSkipped) return false;
+      if (view.kind === 'bilingual' && !hasBilingual) return false;
       return true;
     });
-  }, [selectedTask?.result?.databaseNotePath, translationSkipped]);
+  }, [hasBilingual, selectedTask?.result?.databaseNotePath, translationSkipped]);
 
   const pushToast = useCallback((text: string, tone: ToastTone = 'info') => {
     const id = Date.now() + Math.random();
@@ -226,15 +151,15 @@ export function LocalWorkspace() {
   }, []);
 
   useEffect(() => {
-    if (selectedTaskHasOutput) {
+    if (selectedTaskHasOutput && selectedTask) {
       if (translationSkipped) {
         setActiveView('reading');
         setReadingKind('summary');
-        if (selectedTask) void loadArtifact(selectedTask.id, 'summary', 'reading');
+        void loadArtifact(selectedTask.id, 'summary', 'reading');
       } else {
         setActiveView('translated');
         setReadingKind('summary');
-        if (selectedTask) void loadArtifact(selectedTask.id, 'translated', 'translated');
+        void loadArtifact(selectedTask.id, 'translated', 'translated');
       }
     } else {
       setArtifact(undefined);
@@ -442,7 +367,6 @@ export function LocalWorkspace() {
   });
 
   const hasOutput = selectedTaskHasOutput;
-  // 打开当前标签页对应的笔记；产物未加载或读取失败时退回索引页
   const obsidianPath = selectedTask?.result
     ? (artifact && !artifact.error && artifact.path ? artifact.path : selectedTask.result.indexNotePath)
     : undefined;
@@ -455,8 +379,8 @@ export function LocalWorkspace() {
   const activeStep = selectedTask?.steps.find((step) => step.status === 'running')
     ?? selectedTask?.steps.find((step) => step.status === 'failed')
     ?? selectedTask?.steps.find((step) => step.status === 'pending');
-  const currentStatusText = selectedTask
-    ? activeStep && selectedTask.status !== 'completed' ? `${stepLabels[activeStep.step] ?? activeStep.step} ${formatStepStatus(activeStep.status)}` : undefined
+  const currentStatusText = selectedTask && activeStep && selectedTask.status !== 'completed'
+    ? (activeStep.message || `${stepLabels[activeStep.step] ?? activeStep.step} ${formatStepStatus(activeStep.status)}`)
     : undefined;
 
   return (
@@ -469,146 +393,28 @@ export function LocalWorkspace() {
         ...(layout.outputWidth ? { '--output-w': `${layout.outputWidth}px` } : {})
       } as CSSProperties}
     >
-      <aside className="left-rail">
-        <div className="rail-header">
-          <div className="brand">
-            <span className="brand-mark"><LogoIcon /></span>
-            <div>
-              <h1>PDF2Obsidian</h1>
-              <p>论文处理工作台</p>
-            </div>
-          </div>
-          <div className="rail-actions">
-            <ThemeToggle />
-            <button aria-label="打开首次启动向导" className="icon-button" title="首次启动向导" type="button" onClick={openOnboarding}>
-              <WandIcon />
-            </button>
-            <a aria-label="设置" className="icon-button" href="/settings" title="设置">
-              <SettingsIcon />
-            </a>
-            <button aria-label="收起任务栏" className="icon-button" title="收起任务栏" type="button" onClick={() => updateLayout({ railCollapsed: true })}>
-              <PanelLeftIcon />
-            </button>
-          </div>
-        </div>
-
-        <div className="upload-zone">
-          <label className="upload-card">
-            <span className="upload-icon"><UploadIcon /></span>
-            <div className="upload-text">
-              <strong>{busy ? '上传中…' : config?.valid ? '上传或拖入 PDF' : '先完成设置'}</strong>
-              <span>{config?.valid ? '可多选，也可拖到窗口任意位置' : '设置 Vault 与解析服务后即可上传'}</span>
-            </div>
-            <input
-              accept="application/pdf,.pdf"
-              disabled={busy || !config?.valid}
-              multiple
-              name="file"
-              type="file"
-              onChange={(event) => {
-                const input = event.currentTarget;
-                const files = Array.from(input.files ?? []);
-                if (files.length === 0) return;
-                void uploadPdfs(files).finally(() => {
-                  input.value = '';
-                });
-              }}
-            />
-          </label>
-
-          <div className="url-divider">
-            <span>或从链接导入</span>
-            <kbd title="按 / 聚焦链接输入框">/</kbd>
-          </div>
-
-          <div className="url-import">
-            <input
-              className="url-input"
-              ref={urlInputRef}
-              disabled={urlBusy || !config?.valid}
-              placeholder="arXiv ID、DOI 或 PDF 链接"
-              type="text"
-              value={urlInput}
-              onChange={(event) => setUrlInput(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void importFromUrl();
-              }}
-            />
-            <button
-              className="url-submit"
-              disabled={urlBusy || !config?.valid || !urlInput.trim()}
-              type="button"
-              onClick={() => void importFromUrl()}
-            >
-              {urlBusy ? '导入中' : '导入'}
-            </button>
-          </div>
-        </div>
-
-        <div className="rail-section-title">
-          <span>任务</span>
-          <button aria-label="刷新任务列表" className="icon-button small" title="刷新" type="button" onClick={() => void refreshTasks()}>
-            <RefreshIcon />
-          </button>
-        </div>
-        <div aria-label="按状态筛选任务" className="task-filter" role="tablist">
-          {taskFilters.map((filter) => (
-            <button
-              aria-selected={taskFilter === filter.kind}
-              data-active={taskFilter === filter.kind ? 'true' : 'false'}
-              key={filter.kind}
-              role="tab"
-              type="button"
-              onClick={() => setTaskFilter(filter.kind)}
-            >
-              {filter.label}
-              <span>{taskSummary[filter.kind]}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="task-list">
-          {tasks.length === 0 ? <p className="empty">还没有任务，导入一篇论文开始吧</p> : null}
-          {tasks.length > 0 && filteredTasks.length === 0 ? <p className="empty">没有符合筛选条件的任务</p> : null}
-          {filteredTasks.map((task) => (
-            <div
-              className="task-item"
-              data-active={selectedTask?.id === task.id ? 'true' : 'false'}
-              data-status={task.status}
-              data-task-id={task.id}
-              key={task.id}
-            >
-              <button
-                className="task-card"
-                type="button"
-                onClick={() => setSelectedTaskId(task.id)}
-              >
-                <div className="task-title-row">
-                  <span title={task.fileName}>{task.fileName}</span>
-                  <strong className="task-status" data-status={task.status}>{formatStatus(task.status)}</strong>
-                </div>
-                {task.status !== 'completed' && task.steps.length > 0 ? <StepTrack steps={task.steps} /> : null}
-                <p className="task-meta">{getTaskHint(task)}</p>
-                {task.error ? <p className="task-error">{task.error}</p> : null}
-              </button>
-              {canRetryTask(task) || canDeleteTask(task) ? (
-                <div className="task-actions">
-                  {canRetryTask(task) ? (
-                    <button className="mini-action" type="button" onClick={() => void retryTask(task)}>
-                      重试
-                    </button>
-                  ) : null}
-                  {canDeleteTask(task) ? (
-                    <button className="mini-action danger" type="button" onClick={() => setPendingDelete(task)}>
-                      删除
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          ))}
-        </div>
-      </aside>
+      <TaskRail
+        busy={busy}
+        configValid={Boolean(config?.valid)}
+        filteredTasks={filteredTasks}
+        selectedTaskId={selectedTask?.id}
+        taskFilter={taskFilter}
+        taskSummary={taskSummary}
+        tasks={tasks}
+        urlBusy={urlBusy}
+        urlInput={urlInput}
+        urlInputRef={urlInputRef}
+        onCollapseRail={() => updateLayout({ railCollapsed: true })}
+        onImportUrl={() => void importFromUrl()}
+        onOpenOnboarding={openOnboarding}
+        onRefreshTasks={() => void refreshTasks()}
+        onRequestDelete={setPendingDelete}
+        onRetryTask={(task) => void retryTask(task)}
+        onSelectFilter={setTaskFilter}
+        onSelectTask={setSelectedTaskId}
+        onUploadFiles={uploadPdfs}
+        onUrlInputChange={setUrlInput}
+      />
 
       <section className="preview-pane" data-with-output={hasOutput ? 'true' : 'false'}>
         {layout.railCollapsed ? null : (
@@ -666,52 +472,21 @@ export function LocalWorkspace() {
       </section>
 
       {hasOutput ? (
-        <section className="output-pane">
-          <div
-            aria-label="拖动调整结果栏宽度，双击恢复默认"
-            aria-orientation="vertical"
-            className="pane-resizer"
-            role="separator"
-            onDoubleClick={() => updateLayout({ outputWidth: undefined })}
-            onPointerDown={(event) => startResize(event, 'output')}
-          />
-          <PaneHeader title="输出结果" subtitle={selectedTask?.result?.slug ?? 'Markdown'}>
-            {selectedTask ? <CompactStatus task={selectedTask} text={currentStatusText} /> : null}
-          </PaneHeader>
-          <div className="artifact-tabs">
-            <div className="segmented" role="tablist">
-            {visibleOutputViews.map((item) => (
-              <button
-                aria-label={`查看${item.label}`}
-                aria-selected={activeView === item.kind}
-                className="tab-button"
-                role="tab"
-                data-active={activeView === item.kind ? 'true' : 'false'}
-                key={item.kind}
-                type="button"
-                onClick={() => void selectOutputView(item.kind)}
-              >
-                {item.label}
-              </button>
-            ))}
-            </div>
-            {obsidianPath ? (
-              <a className="obsidian-link" href={`obsidian://open?path=${encodeURIComponent(obsidianPath)}`} title={obsidianPath}>
-                <ExternalLinkIcon />
-                在 Obsidian 中打开
-              </a>
-            ) : null}
-          </div>
-          {artifact?.error ? <p className="error-text">{artifact.error}</p> : null}
-          <OutputContent
-            artifact={artifact}
-            readingKind={readingKind}
-            selectedTask={selectedTask}
-            view={activeView}
-            onReadingChange={(kind) => void selectReadingView(kind)}
-          />
-        </section>
+        <OutputPane
+          activeView={activeView}
+          artifact={artifact}
+          currentStatusText={currentStatusText}
+          obsidianPath={obsidianPath}
+          readingKind={readingKind}
+          selectedTask={selectedTask}
+          visibleOutputViews={visibleOutputViews}
+          onResetWidth={() => updateLayout({ outputWidth: undefined })}
+          onSelectOutputView={(view) => void selectOutputView(view)}
+          onSelectReadingView={(kind) => void selectReadingView(kind)}
+          onStartResize={(event) => startResize(event, 'output')}
+        />
       ) : null}
+
       {dragActive ? (
         <div className="drop-overlay" aria-hidden="true">
           <div>
@@ -721,11 +496,13 @@ export function LocalWorkspace() {
           </div>
         </div>
       ) : null}
+
       <div className="toast-stack" aria-live="polite" role="status">
         {toasts.map((toast) => (
           <div className="toast" data-tone={toast.tone} key={toast.id}>{toast.text}</div>
         ))}
       </div>
+
       <ConfirmDialog
         confirmLabel="删除任务"
         description={`将移除「${pendingDelete?.fileName ?? ''}」的本地任务记录和上传的 PDF。已经写入 Obsidian Vault 的笔记不会被删除。`}
@@ -734,6 +511,7 @@ export function LocalWorkspace() {
         onConfirm={() => { if (pendingDelete) void deleteTask(pendingDelete); }}
         onOpenChange={(open) => { if (!open) setPendingDelete(undefined); }}
       />
+
       <OnboardingWizard
         config={config}
         open={onboardingOpen}
@@ -745,353 +523,4 @@ export function LocalWorkspace() {
       />
     </main>
   );
-}
-
-function StepTrack({ steps }: { steps: LocalTaskStep[] }) {
-  return (
-    <div className="step-track" aria-label="处理阶段">
-      {steps.map((step) => (
-        <span
-          data-status={step.status}
-          key={step.step}
-          title={`${stepLabels[step.step] ?? step.step}：${formatStepStatus(step.status)}`}
-        />
-      ))}
-    </div>
-  );
-}
-
-function CompactStatus({ task, text }: { task?: LocalTask; text?: string }) {
-  if (!task) return null;
-  return (
-    <div className="compact-status" data-status={task.status}>
-      <strong>{formatStatus(task.status)}</strong>
-      {text ? <span>{text}</span> : null}
-    </div>
-  );
-}
-
-function PaneHeader({
-  title,
-  subtitle,
-  leading,
-  children
-}: {
-  title: string;
-  subtitle: string;
-  leading?: ReactNode;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="pane-header">
-      {leading}
-      <div className="pane-heading">
-        <h2>{title}</h2>
-        <p title={subtitle}>{subtitle}</p>
-      </div>
-      {children ? <div className="pane-actions">{children}</div> : null}
-    </div>
-  );
-}
-
-function OutputContent({
-  artifact,
-  readingKind,
-  selectedTask,
-  view,
-  onReadingChange
-}: {
-  artifact?: ArtifactState;
-  readingKind: ReadingKind;
-  selectedTask?: LocalTask;
-  view: OutputViewKind;
-  onReadingChange: (kind: ReadingKind) => void;
-}) {
-  if (view === 'reading') {
-    return (
-      <div className="output-document">
-        <div className="reading-switcher">
-          {readingViews.map((item) => (
-            <button
-              className="reading-button"
-              data-active={readingKind === item.kind ? 'true' : 'false'}
-              key={item.kind}
-              type="button"
-              onClick={() => onReadingChange(item.kind)}
-            >
-              <strong>{item.label}</strong>
-              <span>{item.desc}</span>
-            </button>
-          ))}
-        </div>
-        <MarkdownPreview
-          content={artifact?.content}
-          taskId={selectedTask?.id}
-          emptyTitle="暂无阅读材料"
-          emptyText="开启“生成阅读材料”后，任务会额外生成摘要、术语表和问答。"
-        />
-      </div>
-    );
-  }
-
-  if (view === 'metadata') {
-    return <MetadataView content={artifact?.content} />;
-  }
-
-  if (view === 'database') {
-    return <DatabaseView content={artifact?.content} />;
-  }
-
-
-  return (
-    <MarkdownPreview
-      content={artifact?.content}
-      taskId={selectedTask?.id}
-      emptyTitle="暂无输出内容"
-      emptyText="任务完成后会在这里显示生成内容。"
-    />
-  );
-}
-
-function MetadataView({ content }: { content?: string }) {
-  const metadata = useMemo(() => parseFrontmatter(content ?? ''), [content]);
-  const rows = createMetadataRows(metadata);
-
-  if (rows.length === 0) {
-    return (
-      <div className="structured-empty">
-        <strong>暂无论文信息</strong>
-        <span>任务完成后会在这里展示标题、作者、DOI、来源和关键词。</span>
-      </div>
-    );
-  }
-
-  return (
-    <div className="metadata-view">
-      <div className="metadata-title">
-        <span>论文信息</span>
-        <strong>{metadata.translatedTitle ?? metadata.title ?? '未命名论文'}</strong>
-      </div>
-      <div className="metadata-grid">
-        {rows.map((row) => (
-          <div className="metadata-row" key={row.label}>
-            <span>{row.label}</span>
-            <strong>{row.value}</strong>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function MarkdownPreview({
-  content,
-  taskId,
-  emptyText = '任务完成后会在这里显示生成内容。',
-  emptyTitle = '暂无输出内容'
-}: {
-  content?: string;
-  taskId?: string;
-  emptyText?: string;
-  emptyTitle?: string;
-}) {
-  const displayContent = useMemo(() => stripFrontmatter(content ?? ''), [content]);
-
-  if (!displayContent) {
-    return (
-      <div className="markdown-preview empty-output">
-        <strong>{emptyTitle}</strong>
-        <span>{emptyText}</span>
-      </div>
-    );
-  }
-
-  return <MarkdownView content={displayContent} taskId={taskId} />;
-}
-
-interface MetadataRow {
-  label: string;
-  value: string;
-}
-
-function stripFrontmatter(markdown: string): string {
-  return markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').trim();
-}
-
-function parseFrontmatter(markdown: string): Record<string, string> {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(markdown.trimStart());
-  if (!match) return {};
-
-  const metadata: Record<string, string> = {};
-  let currentKey: string | undefined;
-  const listValues: string[] = [];
-
-  function commitList() {
-    if (currentKey && listValues.length > 0) {
-      metadata[currentKey] = listValues.join('、');
-    }
-    listValues.length = 0;
-  }
-
-  for (const rawLine of (match[1] ?? '').split(/\r?\n/)) {
-    const line = rawLine.trimEnd();
-    const listItem = /^\s*-\s+(.+)$/.exec(line);
-    if (listItem && currentKey) {
-      listValues.push(cleanMetadataValue(listItem[1] ?? ''));
-      continue;
-    }
-
-    const keyValue = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(line);
-    if (!keyValue) continue;
-
-    commitList();
-    currentKey = keyValue[1];
-    const value = cleanMetadataValue(keyValue[2] ?? '');
-    if (value) {
-      metadata[currentKey] = value;
-      currentKey = undefined;
-    } else {
-      metadata[keyValue[1] ?? ''] = '';
-    }
-  }
-  commitList();
-
-  return metadata;
-}
-
-function cleanMetadataValue(value: string): string {
-  return value.trim().replace(/^["']|["']$/g, '');
-}
-
-function createMetadataRows(metadata: Record<string, string>): MetadataRow[] {
-  const candidates: Array<[keyof typeof metadata | string, string]> = [
-    ['title', '标题'],
-    ['paperTitle', '原文标题'],
-    ['translatedTitle', '中文标题'],
-    ['authors', '作者'],
-    ['year', '年份'],
-    ['journal', '期刊/会议'],
-    ['publisher', '出版社'],
-    ['doi', 'DOI'],
-    ['metadataSources', '元数据来源'],
-    ['keywords', '关键词'],
-    ['fieldsOfStudy', '研究领域']
-  ];
-
-  return candidates
-    .map(([key, label]) => ({ label, value: metadata[key] }))
-    .filter((row): row is MetadataRow => Boolean(row.value));
-}
-
-function getPdfPreviewSrc(taskId: string): string {
-  const params = new URLSearchParams({
-    toolbar: '0',
-    navpanes: '0',
-    scrollbar: '0',
-    view: 'FitH',
-    zoom: 'page-width'
-  });
-  return `/api/tasks/${taskId}/pdf#${params.toString()}`;
-}
-
-function getTaskCapabilities(task: LocalTask): string[] {
-  const capabilities = ['PDF 解析', 'Obsidian 写入'];
-  if (task.result?.configSummary?.translationEnabled !== false) {
-    capabilities.push('AI 译文');
-  }
-  if (task.result?.configSummary?.readingAssetsEnabled) {
-    capabilities.push('AI 阅读材料');
-  }
-  if (task.steps.some((step) => step.step === 'quality_check' && step.status === 'completed')) {
-    capabilities.push('质量检查');
-  }
-  if (task.result?.databaseNotePath) {
-    capabilities.push('Bases 数据库');
-  }
-  return capabilities;
-}
-
-function getTaskSummary(tasks: LocalTask[]): Record<TaskFilter, number> {
-  return {
-    all: tasks.length,
-    active: tasks.filter((task) => task.status === 'queued' || task.status === 'running').length,
-    completed: tasks.filter((task) => task.status === 'completed').length,
-    failed: tasks.filter((task) => task.status === 'failed').length
-  };
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
-function isPdfFile(file: File): boolean {
-  return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-}
-
-function matchesTaskFilter(task: LocalTask, filter: TaskFilter): boolean {
-  if (filter === 'all') return true;
-  if (filter === 'active') return task.status === 'queued' || task.status === 'running';
-  return task.status === filter;
-}
-
-function canRetryTask(task: LocalTask): boolean {
-  return task.status === 'failed';
-}
-
-function canDeleteTask(task: LocalTask): boolean {
-  return task.status !== 'queued' && task.status !== 'running';
-}
-
-function getTaskHint(task: LocalTask): string {
-  const time = task.updatedAt ? ` · ${formatRelativeTime(task.updatedAt)}` : '';
-  if (task.status === 'failed') {
-    const failedStep = task.steps.find((step) => step.status === 'failed');
-    return `${failedStep ? `失败于${stepLabels[failedStep.step] ?? failedStep.step}` : '处理失败'}${time}`;
-  }
-  if (task.status === 'completed') {
-    return task.result?.qualityStatus === 'needs_review'
-      ? `处理完成，需复核：${task.result.qualityWarningCount ?? 0} 条警告，详见论文目录中的质量报告`
-      : '处理完成';
-  }
-  const activeStep = task.steps.find((step) => step.status === 'running')
-    ?? task.steps.find((step) => step.status === 'pending');
-  const stepText = activeStep ? stepLabels[activeStep.step] ?? activeStep.step : formatStatus(task.status);
-  return `${stepText} · ${formatPercent(task.progress)}${time}`;
-}
-
-function formatPercent(value: number): string {
-  return `${Math.max(0, Math.min(100, Math.round(value)))}%`;
-}
-
-function formatRelativeTime(value: string): string {
-  const timestamp = Date.parse(value);
-  if (Number.isNaN(timestamp)) return '';
-  const seconds = Math.max(0, Math.round((Date.now() - timestamp) / 1000));
-  if (seconds < 60) return '刚刚';
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} 分钟前`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} 小时前`;
-  return new Date(timestamp).toLocaleDateString('zh-CN');
-}
-
-function formatStatus(status: TaskStatus): string {
-  const labels: Record<TaskStatus, string> = {
-    queued: '排队',
-    running: '运行中',
-    completed: '完成',
-    failed: '失败'
-  };
-  return labels[status];
-}
-
-function formatStepStatus(status: StepStatus): string {
-  const labels: Record<StepStatus, string> = {
-    pending: '等待',
-    running: '运行中',
-    completed: '完成',
-    failed: '失败',
-    skipped: '跳过'
-  };
-  return labels[status];
 }

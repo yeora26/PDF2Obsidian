@@ -16,8 +16,6 @@
   },
   "dependencies": {
     "@pdf2obsidian/core": "workspace:*",
-    "@pdf2obsidian/pipeline": "workspace:*",
-    "@pdf2obsidian/tasks": "workspace:*",
     "commander": "^14.0.0"
   },
   "devDependencies": {

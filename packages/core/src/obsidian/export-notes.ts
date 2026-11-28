@@ -8,6 +8,7 @@ export interface ExportNotesInput {
   pdfPath: string;
   originalNote: string | undefined;
   translatedNote: string;
+  bilingualNote?: string | undefined;
   indexNote: string;
   documentRoot: string;
 }
@@ -15,15 +16,17 @@ export interface ExportNotesInput {
 export interface ExportNotesResult {
   originalNotePath?: string | undefined;
   translatedNotePath: string;
+  bilingualNotePath?: string | undefined;
   indexNotePath: string;
 }
 
 export async function exportNotes(input: ExportNotesInput): Promise<ExportNotesResult> {
   await ensureDirectory(input.documentRoot);
 
-  // 每篇论文导出为 index/zh/original 三类笔记；original 可关闭，关闭后要清理旧文件。
+  // 每篇论文导出为 index/zh/original（以及可选 bilingual）笔记；关闭项清理旧文件。
   const originalNotePath = join(input.documentRoot, `${input.slug}.original.md`);
   const translatedNotePath = join(input.documentRoot, `${input.slug}.zh.md`);
+  const bilingualNotePath = join(input.documentRoot, `${input.slug}.bilingual.md`);
   const indexNotePath = join(input.documentRoot, `${input.slug}.index.md`);
 
   if (input.originalNote) {
@@ -33,6 +36,11 @@ export async function exportNotes(input: ExportNotesInput): Promise<ExportNotesR
   }
 
   await writeTextFile(translatedNotePath, input.translatedNote);
+  if (input.bilingualNote) {
+    await writeTextFile(bilingualNotePath, input.bilingualNote);
+  } else {
+    await deleteFileIfExists(bilingualNotePath);
+  }
   await writeTextFile(indexNotePath, input.indexNote);
   // PDF 原件放在同一目录下，Obsidian 内部链接和用户手动归档都更直观。
   await copyFileTo(input.pdfPath, join(input.documentRoot, basename(input.pdfPath)));
@@ -40,6 +48,7 @@ export async function exportNotes(input: ExportNotesInput): Promise<ExportNotesR
   return {
     originalNotePath: input.originalNote ? originalNotePath : undefined,
     translatedNotePath,
+    bilingualNotePath: input.bilingualNote ? bilingualNotePath : undefined,
     indexNotePath
   };
 }

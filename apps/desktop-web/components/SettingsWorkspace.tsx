@@ -211,6 +211,7 @@ function ConfigForm({
           <SelectField label="解析方案" value={getValue(data, 'mineru.method', 'auto')} options={[{ value: 'auto', label: '自动选择' }, { value: 'txt', label: '文字层提取' }, { value: 'ocr', label: '强制 OCR' }]} onChange={(value) => onChange('mineru.method', value)} />
         </div>
         <div className="toggle-grid">
+          <ToggleField label="arXiv 优先 HTML 直转" checked={getValue(data, 'mineru.preferArxivHtml', true)} onChange={(value) => onChange('mineru.preferArxivHtml', value)} />
           <ToggleField label="表格识别" checked={getValue(data, 'mineru.table', true)} onChange={(value) => onChange('mineru.table', value)} />
           <ToggleField label="公式识别" checked={getValue(data, 'mineru.formula', true)} onChange={(value) => onChange('mineru.formula', value)} />
           <ToggleField label="图片分析" checked={getValue(data, 'mineru.imageAnalysis', false)} onChange={(value) => onChange('mineru.imageAnalysis', value)} />
@@ -237,6 +238,28 @@ function ConfigForm({
                 <SecretField label={service.apiKeyLabel} placeholder="sk-..." value={getValue(data, 'translation.apiKey', '')} onChange={(value) => onChange('translation.apiKey', value)} />
                 <TextField label="或环境变量名" placeholder={service.apiKeyEnvPlaceholder} value={getValue(data, 'translation.apiKeyEnv', '')} onChange={(value) => onChange('translation.apiKeyEnv', value)} />
               </div>
+            ) : null}
+            {translationEnabled ? (
+              <>
+                <div className="field-grid">
+                  <SelectField
+                    label="分块翻译并发数"
+                    value={String(getValue(data, 'translation.concurrency', 3))}
+                    options={[
+                      { value: '1', label: '1（串行，适合 Ollama）' },
+                      { value: '2', label: '2' },
+                      { value: '3', label: '3（推荐）' },
+                      { value: '5', label: '5（高并发）' }
+                    ]}
+                    onChange={(value) => onChange('translation.concurrency', Number(value))}
+                  />
+                </div>
+                <div className="toggle-grid">
+                  <ToggleField label="跳过参考文献翻译" checked={getValue(data, 'translation.skipReferences', true)} onChange={(value) => onChange('translation.skipReferences', value)} />
+                  <ToggleField label="术语表前置统一译名" checked={getValue(data, 'translation.glossaryFirst', true)} onChange={(value) => onChange('translation.glossaryFirst', value)} />
+                  <ToggleField label="生成双语对照笔记" checked={getValue(data, 'translation.bilingual', false)} onChange={(value) => onChange('translation.bilingual', value)} />
+                </div>
+              </>
             ) : null}
           </>
         ) : (

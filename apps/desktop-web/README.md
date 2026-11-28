@@ -8,7 +8,7 @@
 - 使用示例配置作为首次启动草稿
 - 可视化配置 Vault、MinerU、AI 服务和输出增强
 - 上传单个 PDF 到 `.pipeline/desktop-web/uploads`
-- 在本地后台调用 `@pdf2obsidian/pipeline`
+- 在本地后台调用 `@pdf2obsidian/core`
 - 轮询展示任务状态和阶段进度
 - 删除本地任务记录
 - 预览原 PDF
