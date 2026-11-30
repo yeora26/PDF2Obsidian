@@ -1,7 +1,7 @@
 export type TaskStatus = 'queued' | 'running' | 'completed' | 'failed';
 export type StepStatus = 'pending' | 'running' | 'completed' | 'failed' | 'skipped';
 export type ArtifactKind = 'original' | 'translated' | 'bilingual' | 'index' | 'database' | 'summary' | 'terms' | 'qa';
-export type OutputViewKind = 'translated' | 'bilingual' | 'reading' | 'metadata' | 'database';
+export type OutputViewKind = 'original' | 'translated' | 'bilingual' | 'reading' | 'metadata' | 'database';
 export type ReadingKind = 'summary' | 'terms' | 'qa';
 export type TaskFilter = 'all' | 'active' | 'completed' | 'failed';
 export type ToastTone = 'info' | 'success' | 'error';
@@ -31,6 +31,7 @@ export interface LocalTask {
   error?: string;
   result?: {
     slug: string;
+    mineruOutputDir?: string;
     qualityStatus?: 'completed' | 'needs_review';
     qualityWarningCount?: number;
     originalNotePath?: string;
@@ -55,6 +56,7 @@ export interface LocalTask {
 }
 
 export interface ArtifactState {
+  taskId: string;
   kind: ArtifactKind;
   view: OutputViewKind;
   path?: string;
@@ -78,6 +80,7 @@ export const stepLabels: Record<string, string> = {
 };
 
 export const outputViews: Array<{ kind: OutputViewKind; label: string; source: ArtifactKind }> = [
+  { kind: 'original', label: '原文', source: 'original' },
   { kind: 'translated', label: '译文', source: 'translated' },
   { kind: 'bilingual', label: '双语对照', source: 'bilingual' },
   { kind: 'reading', label: '阅读材料', source: 'summary' },

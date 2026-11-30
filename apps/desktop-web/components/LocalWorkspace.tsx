@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
+import dynamic from 'next/dynamic';
+import type { BlockSelection, PdfBlock } from '../lib/pdf-blocks';
 import { OnboardingWizard, type OnboardingConfigResponse } from './OnboardingWizard';
 import { ConfirmDialog } from './shared/ConfirmDialog';
 import { AlertIcon, FileTextIcon, PanelLeftIcon, UploadIcon } from './shared/icons';
@@ -27,6 +29,11 @@ import {
   type ToastTone
 } from './workspace/types';
 
+const LinkedPdfViewer = dynamic(() => import('./LinkedPdfViewer'), {
+  ssr: false,
+  loading: () => <p className="pdf-layout-message" role="status">正在加载区块预览…</p>
+});
+
 type ConfigResponse = OnboardingConfigResponse;
 
 const layoutStorageKey = 'pdf2obsidian.layout';
@@ -39,6 +46,10 @@ export function LocalWorkspace() {
   const [tasks, setTasks] = useState<LocalTask[]>([]);
   const [selectedTaskId, setSelectedTaskId] = useState<string | undefined>();
   const [artifact, setArtifact] = useState<ArtifactState | undefined>();
+  const artifactRequest = useRef<AbortController | undefined>(undefined);
+  const [blockModeTaskId, setBlockModeTaskId] = useState<string>();
+  const [pdfLayout, setPdfLayout] = useState<{ taskId: string; blocks?: PdfBlock[]; message?: string }>();
+  const [blockSelection, setBlockSelection] = useState<BlockSelection>();
   const [activeView, setActiveView] = useState<OutputViewKind>('translated');
   const [readingKind, setReadingKind] = useState<ReadingKind>('summary');
   const [busy, setBusy] = useState(false);
@@ -55,7 +66,12 @@ export function LocalWorkspace() {
   const selectedTask = useMemo(() => {
     return tasks.find((task) => task.id === selectedTaskId) ?? tasks[0];
   }, [selectedTaskId, tasks]);
+  const taskId = selectedTask?.id;
   const selectedTaskHasOutput = Boolean(selectedTask?.result);
+  const blockMode = Boolean(taskId && blockModeTaskId === taskId && selectedTaskHasOutput);
+  const currentLayout = pdfLayout?.taskId === taskId ? pdfLayout : undefined;
+  const linkedBlocks = blockMode ? currentLayout?.blocks : undefined;
+  const currentArtifact = artifact?.taskId === taskId && artifact?.view === activeView ? artifact : undefined;
   const translationSkipped = selectedTask?.result?.configSummary?.translationSkipped === true;
   const hasBilingual = Boolean(selectedTask?.result?.bilingualNotePath);
 
@@ -151,6 +167,9 @@ export function LocalWorkspace() {
   }, []);
 
   useEffect(() => {
+    setBlockModeTaskId(undefined);
+    setPdfLayout(undefined);
+    setBlockSelection(undefined);
     if (selectedTaskHasOutput && selectedTask) {
       if (translationSkipped) {
         setActiveView('reading');
@@ -162,9 +181,42 @@ export function LocalWorkspace() {
         void loadArtifact(selectedTask.id, 'translated', 'translated');
       }
     } else {
+      artifactRequest.current?.abort();
       setArtifact(undefined);
     }
-  }, [selectedTask?.id, selectedTaskHasOutput, translationSkipped]);
+    return () => artifactRequest.current?.abort();
+  }, [taskId, selectedTaskHasOutput, translationSkipped]);
+
+  const useNativePdf = useCallback(() => {
+    if (!taskId) return;
+    setBlockModeTaskId(undefined);
+    setBlockSelection(undefined);
+    setPdfLayout({ taskId, message: '区块预览加载失败，已恢复普通 PDF 预览。' });
+  }, [taskId]);
+
+  useEffect(() => {
+    if (!blockMode || !taskId) return;
+    const controller = new AbortController();
+
+    async function loadLayout() {
+      try {
+        const response = await fetch(`/api/tasks/${taskId}/layout`, { signal: controller.signal, cache: 'no-store' });
+        const { blocks, message } = await response.json() as { blocks: PdfBlock[]; message?: string };
+        if (controller.signal.aborted || !taskId) return;
+        if (!response.ok || blocks.length === 0) {
+          setBlockModeTaskId(undefined);
+          setPdfLayout({ taskId, message: message ?? '此任务没有可用的区块坐标。' });
+          return;
+        }
+        setPdfLayout({ taskId, blocks });
+      } catch {
+        if (!controller.signal.aborted) useNativePdf();
+      }
+    }
+
+    void loadLayout();
+    return () => controller.abort();
+  }, [blockMode, taskId, useNativePdf]);
 
   async function refreshConfig() {
     const response = await fetch('/api/config', { cache: 'no-store' });
@@ -245,10 +297,36 @@ export function LocalWorkspace() {
   }
 
   async function loadArtifact(taskId: string, kind: ArtifactKind, view: OutputViewKind) {
-    const response = await fetch(`/api/tasks/${taskId}/artifact?kind=${kind}`, { cache: 'no-store' });
-    const payload = await response.json() as Omit<ArtifactState, 'kind' | 'view'>;
-    setArtifact({ ...payload, kind, view });
+    artifactRequest.current?.abort();
+    const controller = new AbortController();
+    artifactRequest.current = controller;
+    try {
+      const response = await fetch(`/api/tasks/${taskId}/artifact?kind=${kind}`, {
+        signal: controller.signal,
+        cache: 'no-store'
+      });
+      const payload = await response.json() as Omit<ArtifactState, 'taskId' | 'kind' | 'view'>;
+      if (!controller.signal.aborted) setArtifact({ ...payload, taskId, kind, view });
+    } catch {
+      if (!controller.signal.aborted) setArtifact({ taskId, kind, view, error: '读取产物失败，请重试。' });
+    }
   }
+
+  function toggleBlockMode() {
+    if (!taskId) return;
+    setPdfLayout(undefined);
+    setBlockSelection(undefined);
+    setBlockModeTaskId(blockMode ? undefined : taskId);
+    if (!blockMode && activeView !== 'original') void selectOutputView('original');
+  }
+
+  const selectBlock = useCallback((id: string, source: BlockSelection['source']) => {
+    setBlockSelection((current) => ({ id, source, sequence: (current?.sequence ?? 0) + 1 }));
+    if (source === 'pdf' && activeView !== 'original' && taskId) {
+      setActiveView('original');
+      void loadArtifact(taskId, 'original', 'original');
+    }
+  }, [activeView, taskId]);
 
   async function selectOutputView(view: OutputViewKind) {
     if (!selectedTask) return;
@@ -350,7 +428,7 @@ export function LocalWorkspace() {
         return;
       }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        if (filteredTasks.length === 0) return;
+        if (target?.closest('.linked-pdf-viewer, .linked-original') || filteredTasks.length === 0) return;
         event.preventDefault();
         const index = filteredTasks.findIndex((task) => task.id === selectedTask?.id);
         const next = event.key === 'ArrowDown'
@@ -368,7 +446,7 @@ export function LocalWorkspace() {
 
   const hasOutput = selectedTaskHasOutput;
   const obsidianPath = selectedTask?.result
-    ? (artifact && !artifact.error && artifact.path ? artifact.path : selectedTask.result.indexNotePath)
+    ? (currentArtifact && !currentArtifact.error && currentArtifact.path ? currentArtifact.path : selectedTask.result.indexNotePath)
     : undefined;
   const taskSummary = getTaskSummary(tasks);
   const configMissing = Boolean(config && !config.valid);
@@ -435,7 +513,16 @@ export function LocalWorkspace() {
           ) : undefined}
           title="原文件"
           subtitle={selectedTask?.fileName ?? '选择或上传 PDF'}
-        />
+        >
+          {hasOutput ? (
+            <button className="button-secondary pdf-block-toggle" type="button" aria-pressed={blockMode} onClick={toggleBlockMode}>
+              区块
+            </button>
+          ) : null}
+        </PaneHeader>
+        {currentLayout?.message || (blockMode && !linkedBlocks) ? (
+          <p className="pdf-layout-message" role="status">{currentLayout?.message ?? '正在读取区块坐标…'}</p>
+        ) : null}
         {configMissing && selectedTask ? (
           <div className="setup-banner">
             <AlertIcon />
@@ -443,7 +530,16 @@ export function LocalWorkspace() {
             <button type="button" onClick={openOnboarding}>打开向导</button>
           </div>
         ) : null}
-        {selectedTask ? (
+        {selectedTask && linkedBlocks ? (
+          <LinkedPdfViewer
+            key={selectedTask.id}
+            taskId={selectedTask.id}
+            blocks={linkedBlocks}
+            selection={blockSelection}
+            onSelect={selectBlock}
+            onLoadError={useNativePdf}
+          />
+        ) : selectedTask ? (
           <div className="pdf-viewer">
             <iframe className="pdf-frame" src={getPdfPreviewSrc(selectedTask.id)} title={selectedTask.fileName} />
           </div>
@@ -474,13 +570,16 @@ export function LocalWorkspace() {
       {hasOutput ? (
         <OutputPane
           activeView={activeView}
-          artifact={artifact}
+          artifact={currentArtifact}
+          blockSelection={blockSelection}
           currentStatusText={currentStatusText}
+          linkedBlocks={linkedBlocks}
           obsidianPath={obsidianPath}
           readingKind={readingKind}
           selectedTask={selectedTask}
           visibleOutputViews={visibleOutputViews}
           onResetWidth={() => updateLayout({ outputWidth: undefined })}
+          onSelectBlock={selectBlock}
           onSelectOutputView={(view) => void selectOutputView(view)}
           onSelectReadingView={(kind) => void selectReadingView(kind)}
           onStartResize={(event) => startResize(event, 'output')}

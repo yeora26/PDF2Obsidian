@@ -2,9 +2,11 @@
 
 import { useMemo } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import type { BlockSelection, PdfBlock } from '../../lib/pdf-blocks';
 import { DatabaseView } from '../DatabaseView';
 import { MarkdownView } from '../MarkdownView';
 import { ExternalLinkIcon } from '../shared/icons';
+import { LinkedOriginal } from './LinkedOriginal';
 import {
   createMetadataRows,
   formatStatus,
@@ -49,6 +51,9 @@ export function OutputPane({
   visibleOutputViews,
   obsidianPath,
   currentStatusText,
+  linkedBlocks,
+  blockSelection,
+  onSelectBlock,
   onResetWidth,
   onStartResize,
   onSelectOutputView,
@@ -61,6 +66,9 @@ export function OutputPane({
   visibleOutputViews: Array<{ kind: OutputViewKind; label: string; source: ArtifactKind }>;
   obsidianPath?: string;
   currentStatusText?: string;
+  linkedBlocks?: PdfBlock[];
+  blockSelection?: BlockSelection;
+  onSelectBlock?: (id: string, source: BlockSelection['source']) => void;
   onResetWidth: () => void;
   onStartResize: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onSelectOutputView: (view: OutputViewKind) => void;
@@ -103,14 +111,26 @@ export function OutputPane({
           </a>
         ) : null}
       </div>
-      {artifact?.error ? <p className="error-text">{artifact.error}</p> : null}
-      <OutputContent
-        artifact={artifact}
-        readingKind={readingKind}
-        selectedTask={selectedTask}
-        view={activeView}
-        onReadingChange={onSelectReadingView}
-      />
+      {activeView === 'original' && linkedBlocks && selectedTask?.id && onSelectBlock ? (
+        <LinkedOriginal
+          key={selectedTask.id}
+          taskId={selectedTask.id}
+          blocks={linkedBlocks}
+          selection={blockSelection}
+          onSelect={onSelectBlock}
+        />
+      ) : (
+        <>
+          {artifact?.error ? <p className="error-text">{artifact.error}</p> : null}
+          <OutputContent
+            artifact={artifact}
+            readingKind={readingKind}
+            selectedTask={selectedTask}
+            view={activeView}
+            onReadingChange={onSelectReadingView}
+          />
+        </>
+      )}
     </section>
   );
 }

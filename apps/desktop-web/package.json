@@ -6,13 +6,17 @@
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",
-    "start": "next start -p 3000"
+    "start": "next start -p 3000",
+    "predev": "node ../../scripts/prepare-pdf-worker.mjs",
+    "prebuild": "node ../../scripts/prepare-pdf-worker.mjs",
+    "prestart": "node ../../scripts/prepare-pdf-worker.mjs"
   },
   "dependencies": {
     "@pdf2obsidian/core": "workspace:*",
     "@radix-ui/react-dialog": "^1.1.17",
     "katex": "^0.19.1",
     "next": "15.4.11",
+    "pdfjs-dist": "4.10.38",
     "react": "19.2.7",
     "react-dom": "19.2.7",
     "react-markdown": "^10.1.0",
