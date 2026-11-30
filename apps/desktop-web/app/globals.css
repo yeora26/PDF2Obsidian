@@ -2539,6 +2539,14 @@ h3 {
 }
 
 /* 可调整的三栏布局 */
+.app-shell[data-rail="collapsed"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app-shell[data-rail="collapsed"][data-with-output="true"] {
+  grid-template-columns: minmax(320px, 1fr) clamp(320px, var(--output-w), 70vw);
+}
+
 .app-shell[data-rail="collapsed"] .left-rail {
   display: none;
 }
@@ -2576,6 +2584,15 @@ h3 {
 }
 
 @media (max-width: 1180px) {
+  .app-shell[data-rail="collapsed"],
+  .app-shell[data-rail="collapsed"][data-with-output="true"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-shell[data-rail="collapsed"] .output-pane {
+    grid-column: 1;
+  }
+
   .pane-resizer {
     display: none;
   }
