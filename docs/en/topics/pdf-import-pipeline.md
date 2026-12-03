@@ -2,7 +2,7 @@
 
 Status: current state. 中文：[PDF 导入流水线](../../zh/topics/pdf-import-pipeline.md)
 
-This document follows the code in execution order: how one PDF goes from input to the Vault, and for each step its caches, what it writes to the Vault and its known risks. Code: `packages/pipeline/src/import-pdf.ts` (pipeline), `packages/pipeline/src/resolve-pdf-source.ts` (source resolution), `packages/core/src/**` (step implementations). Overview: [system design §4](../system-design.md#4-import-pipeline-packagespipeline).
+This document follows the code in execution order: how one PDF goes from input to the Vault, and for each step its caches, what it writes to the Vault and its known risks. Code: `packages/core/src/pipeline/import-pdf.ts` (pipeline), `packages/core/src/pipeline/resolve-pdf-source.ts` (source resolution), `packages/core/src/**` (step implementations). Overview: [system design §4](../system-design.md#4-import-pipeline-packagescoresrcpipeline).
 
 ```mermaid
 flowchart TD
@@ -36,12 +36,12 @@ flowchart TD
 Check the path is a file and compute its SHA-256 as `sourceHash`. From it:
 
 - `runId` = first 15 chars of the file-name slug + `-` + first 16 chars of the hash; the parse dir is `<mineru.outputDir>/<runId>/`.
-- The CLI `taskId` and task reuse are also based on this hash (see [system design §5](../system-design.md#5-task-management-packagestasks-cli)).
+- Task `taskId` and task reuse are also based on this hash (see [system design §5](../system-design.md#5-task-management-packagescoresrctasks)).
 
 ## 3. mineru
 
-1. Copy the PDF to `<parse dir>/document.pdf` (so special characters in the file name don't affect MinerU); the copy is deleted afterwards.
-2. Call the official API, HTTP service or local command according to `mineru.mode` ([system design §4.2](../system-design.md#42-mineru-modes)).
+1. Call `parseDocument`: when `mineru.preferArxivHtml` is true and `arxivId` is present, try fetching and converting arXiv official HTML directly to Markdown + images first, falling back to MinerU if unavailable.
+2. When falling back to MinerU, copy the PDF to `<parse dir>/document.pdf` (so special characters in the file name don't affect MinerU), call the official API, HTTP service or local command according to `mineru.mode` ([system design §4.2](../system-design.md#42-parsing-and-mineru-modes)), and delete the copy afterwards.
 3. The official API returns a zip, which is downloaded and unpacked into the parse dir.
 
 Cache: the parse dir itself. On resume, a completed `mineru` stage is not re-run; the existing output is read. Changing how `runId` is built makes every paper parse again.
@@ -50,22 +50,21 @@ Cache: the parse dir itself. On resume, a completed `mineru` stage is not re-run
 
 1. `findPrimaryMarkdown` finds the primary Markdown in the parse dir (preferring a file named `document`).
 2. The first heading is the original title (else the file name); `toSlug` derives the base slug. `resolveUniqueSlug` reads `sourceHash` from `<documentDir>/<base slug>/<base slug>.index.md`: if the folder or index note is missing or the hash matches, the base slug is used; if it belongs to another paper, `<base slug>-<first 8 hash chars>` is used.
-3. Paper folder `documentRoot` = `<vault.path>/<vault.documentDir>/<slug>/`. **The folder is deleted first**, recreated, and MinerU's `images/` is copied to `<documentRoot>/<imageDirName>/`.
+3. Paper folder `documentRoot` = `<vault.path>/<vault.documentDir>/<slug>/`. `cleanManagedDocumentFiles` removes only managed artifacts (`images/`, `*.original.md`, `*.zh.md`, `*.bilingual.md`, `*.index.md`, reading assets, `report.json`) while **preserving user-authored notes** in that folder, then copies extracted `images/` to `<documentRoot>/<imageDirName>/`.
 4. `rewriteMarkdownAssetLinks` rewrites image links to Vault paths.
 
-On resume, deletion and copying are skipped, but the primary Markdown is read and the slug recomputed (later steps need them).
-
-Risk: re-importing the same paper deletes files the user added inside its paper folder.
+On resume, cleanup and copying are skipped, but the primary Markdown is read and the slug recomputed (later steps need them).
 
 ## 5. translate
 
 1. `detectMarkdownLanguage` strips frontmatter, code, links, URLs, digits and punctuation, then counts Han and Latin letters: ≥ 120 Han with a high enough ratio → `zh-CN`; ≥ 120 Latin with Han ratio < 8 % → `en`; otherwise `unknown`.
 2. For `zh-CN` or `translation.enabled: false`, translation is skipped and the translated note uses the original.
 3. Otherwise `translateMarkdownInChunks`:
-   - `chunkMarkdown` first splits into semantic sections by heading (keeping the heading path), then splits long sections and merges small ones, each at most `chunkCharLimit`.
-   - Cache key per chunk = sha256(provider, preset, baseUrl, model, systemPrompt, chunk content); cache file `<translation.cacheDir>/<key>.md`.
-   - On a miss it sends the system prompt plus a user message (document title, current heading path, chunk number, instructions, chunk content); failures retry up to `maxRetries`, waiting 1 s, 2 s, …
-   - Translated chunks are joined with blank lines.
+   - `chunkMarkdown` first splits into semantic sections by heading (keeping the heading path and marking trailing `References` / `参考文献` sections), then splits long sections and merges small ones, each at most `chunkCharLimit`. When `skipReferences` is enabled, reference chunks are kept untranslated.
+   - When `glossaryFirst` is enabled, a glossary is extracted from the title, abstract and headings before translation and injected into chunk prompts.
+   - Cache key per chunk = sha256(provider, preset, baseUrl, model, systemPrompt, chunk content, optional `#glossary` section); cache file `<translation.cacheDir>/<key>.md`.
+   - On a miss it sends the system prompt plus a user message concurrently up to `translation.concurrency`; outputs are checked by structure guard (formulas, images, code blocks, tables) and retried up to `maxRetries`.
+   - Translated chunks are joined with blank lines; when `translation.bilingual` is enabled, a bilingual note (`<slug>.bilingual.md`) is also built.
 4. On resume with `translate` completed, the existing `<slug>.zh.md` minus its frontmatter is used as the translation.
 
 Cache: changing the model, service URL or prompt re-translates every chunk; so does changing the chunking rules or the user-message format (the latter is not in the cache key but changes the output — decide whether to clear the cache when changing it).

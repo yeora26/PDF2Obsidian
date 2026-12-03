@@ -2,11 +2,11 @@
 
 > Agent-facing. Read before reporting a change as done.
 
-There is no automated test suite and no linter config in the repo. Pick the checks that cover what you changed and report each one as run, failed or skipped.
+There is no linter config in the repo; unit tests live under `packages/core/test/` (`pnpm test`). Pick the checks that cover what you changed and report each one as run, failed or skipped.
 
 | Change | Minimum check |
 | --- | --- |
-| Any package under `packages/` | `pnpm build:packages` (tsc, strict) |
+| Any package under `packages/` | `pnpm test` (builds `packages/core` with `tsc --strict` and runs `node --test packages/core/test/*.test.ts`) |
 | CLI | `pnpm build:cli`; run the changed command with `pnpm dev:cli <cmd> --help` and once for real |
 | Desktop Web | `pnpm build:oss` (stop the dev server first: both use `apps/desktop-web/.next`); for visible changes open the page in the preview and check the state, interaction and console |
 | Config schema | Load the example: `node -e` importing `loadConfig` from `packages/core/dist` on `pdf2obsidian.config.example.yaml`; load an old config without the new key |

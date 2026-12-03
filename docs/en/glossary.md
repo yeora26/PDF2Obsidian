@@ -8,10 +8,10 @@ One word per concept. UI, docs and code comments use the terms in this table; th
 | --- | --- | --- |
 | Import (导入) | Running one PDF through the whole pipeline and writing it to the Vault | `importPdf` |
 | Source (来源) | Import input: local path, arXiv id, DOI or PDF URL | `resolvePdfSource`, `PdfSourceType` |
-| Task (任务) | Tracking unit of one import: status, stages, result. The CLI and the web app each have their own | `PipelineTaskState` (`packages/tasks`), `LocalTask` (`apps/desktop-web`) |
-| Stage (阶段) | The six named steps: `upload`, `mineru`, `normalize`, `translate`, `obsidian_export`, `quality_check`; shown in the UI as 上传, 解析, 规范化, 翻译, 导出, 质检 | `importPipelineSteps` |
+| Task (任务) | Tracking unit of one import: status, stages, result. Shared by CLI and web via the same task store | `PipelineTaskState` (`packages/core/src/tasks`), `LocalTask` (web view) |
+| Stage (阶段) | The six named steps: `upload`, `mineru`, `normalize`, `translate`, `obsidian_export`, `quality_check`; shown in the UI as 读取论文, 提取内容, 整理结构, 生成译文, 写入笔记, 质量检查 | `importPipelineSteps` |
 | Resume (断点续跑) | On retry, skip stages already completed or skipped | `completedSteps`, `resetTaskForRetry` |
-| Task reuse (任务复用) | In the CLI, a PDF whose content hash already has a non-failed task returns that task instead of reprocessing | `createOrReuseTask` |
+| Task reuse (任务复用) | A PDF whose content hash already has a non-failed task returns that task instead of reprocessing | `createOrReuseTask` |
 | Inbox (监听目录) | Directory polled by `watch`; PDFs dropped there are imported | `tasks.inboxDir` |
 | Content hash (内容哈希) | SHA-256 of the PDF, used for task reuse, directory names and note frontmatter | `sourceHash`, `sha256File` |
 
@@ -19,7 +19,7 @@ One word per concept. UI, docs and code comments use the terms in this table; th
 
 | Term (zh) | Meaning | Code / config |
 | --- | --- | --- |
-| Parse (解析) | MinerU turns the PDF into Markdown and images | `runMineru`, `mineru.*` |
+| Parse (解析) | Convert the PDF / arXiv paper into Markdown and images (arXiv papers can use official HTML conversion first; others call MinerU) | `parseDocument`, `runMineru`, `mineru.*` |
 | Parse mode (解析模式) | `official` (official API), `local` (HTTP service), `cli` (local command) | `mineru.mode` |
 | Parse dir (解析目录) | Per-paper MinerU output dir `<outputDir>/<runId>/` | `runId` |
 | Primary Markdown (主 Markdown) | The Markdown file in the parse dir used as the body | `findPrimaryMarkdown` |

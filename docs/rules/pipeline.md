@@ -1,12 +1,12 @@
 # Import Pipeline
 
-> Agent-facing. Read before changing `packages/core/src/pipeline/` or anything in `packages/core/` that `importPdf` calls. Full walkthrough: [PDF 导入流水线](../zh/topics/pdf-import-pipeline.md). Design: [系统设计 §4](../zh/system-design.md#4-导入流水线packagespipeline).
+> Agent-facing. Read before changing `packages/core/src/pipeline/` or anything in `packages/core/` that `importPdf` calls. Full walkthrough: [PDF 导入流水线](../zh/topics/pdf-import-pipeline.md). Design: [系统设计 §4](../zh/system-design.md#4-导入流水线packagescoresrcpipeline).
 
 ## Stages
 
 `importPdf({ pdfPath, config, arxivId, onStep, completedSteps })` runs `upload → mineru → normalize → translate → obsidian_export → quality_check` (`importPipelineSteps`). In the `mineru` stage, `parseDocument` prefers arXiv official HTML direct conversion when `mineru.preferArxivHtml` is true and an arXiv ID is present, falling back to MinerU if unavailable. It reports each stage through `onStep` (`running | completed | failed | skipped`) and returns `ImportPdfResult` (paths of the notes including optional `bilingualNotePath`, `mineruOutputDir`, `slug`, `sourceHash`, `qualityStatus`, `qualityWarningCount`, `configSummary`).
 
-- Stage names are a contract with `packages/tasks` (`state.yaml`), the Web task queue, and the Web progress UI labels. Adding, renaming or reordering a stage changes all of them and persisted task files.
+- Stage names are a contract with `packages/core/src/tasks` (`state.yaml`), the Web task queue, and the Web progress UI labels. Adding, renaming or reordering a stage changes all of them and persisted task files.
 - Work that is not a named stage (auto-link, metadata enrichment, reading assets, reference stubs, Bases file) runs inside the stage that needs it or between stages. It runs again on every resume; keep it idempotent. It must not fail the import for an optional output: catch, record a warning for `report.json` (see reading assets, metadata), and continue.
 - `importPdf` throws on failure; it does not catch per-stage. Callers turn the error into task state. Error text is shown to users: Chinese, say what to check.
 
@@ -14,7 +14,7 @@
 
 | Identity | Built from | Effect if its inputs change |
 | --- | --- | --- |
-| `sourceHash` | SHA-256 of the PDF | Task reuse in `packages/tasks` |
+| `sourceHash` | SHA-256 of the PDF | Task reuse in `packages/core/src/tasks` |
 | MinerU `runId` | first 15 chars of the file-name slug + 16 chars of the hash → `<mineru.outputDir>/<runId>/` | Re-parse (MinerU quota / time) |
 | `slug` | first heading of MinerU Markdown, else file name; `-<8 hash chars>` appended when that folder's index note has another `sourceHash` (`resolveUniqueSlug`) | Paper folder in the Vault moves; old folder is left behind |
 | Translation cache | sha256(provider, preset, baseUrl, model, systemPrompt, chunk content, optional `#glossary` section) in `translation.cacheDir` | Re-translate (paid calls) |

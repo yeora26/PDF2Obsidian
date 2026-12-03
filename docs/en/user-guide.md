@@ -46,7 +46,7 @@ Use another config file:
 PDF2OBSIDIAN_CONFIG=/path/to/pdf2obsidian.config.yaml pnpm dev:oss
 ```
 
-Builds: `pnpm build:packages` (shared packages), `pnpm build:cli`, `pnpm build:oss`.
+Builds: `pnpm build:packages` (core package), `pnpm build:cli`, `pnpm build:oss`. Unit tests: `pnpm test`.
 
 ## 3. Configuration
 
@@ -74,6 +74,7 @@ The config file is `pdf2obsidian.config.yaml`. "Default" below is the code defau
 | `modelVersion` | `vlm` | Official API model: `vlm` (high accuracy) or `pipeline` |
 | `modelSource` | — | Local model source, e.g. `modelscope` |
 | `formula` / `table` / `imageAnalysis` | — | Formula, table and image-analysis switches |
+| `preferArxivHtml` | `true` | Prefer arXiv official HTML direct conversion for arXiv papers, falling back to MinerU on failure |
 
 ### 3.3 `translation`
 
@@ -87,18 +88,22 @@ The config file is `pdf2obsidian.config.yaml`. "Default" below is the code defau
 | `apiKeyEnv` / `apiKey` | — | Env var name of the key (recommended) or the literal key; one is required for non-Ollama providers when translation is on |
 | `systemPrompt` | required | Translation prompt |
 | `chunkCharLimit` | `24000` | Max characters per translation chunk |
+| `concurrency` | `3` | Concurrent chunk translations (3–5 for cloud APIs, 1 for local Ollama) |
+| `skipReferences` | `true` | Skip trailing References / 参考文献 sections to save tokens |
+| `glossaryFirst` | `true` | Extract a glossary before translating and inject it into chunk prompts |
+| `bilingual` | `false` | Generate an additional `<slug>.bilingual.md` bilingual note |
 | `cacheDir` | `.pipeline/core-cache` | Translation cache dir |
 | `maxRetries` | `3` | Max attempts per chunk |
 
 Cloudflare Workers AI `baseUrl` looks like `https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1`.
 
-### 3.4 `tasks` (CLI)
+### 3.4 `tasks`
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `stateDir` | `.pipeline/tasks` | Task state dir |
+| `stateDir` | `.pipeline/tasks` | Task state dir (shared by CLI and web) |
 | `inboxDir` | `.pipeline/inbox` | Dir watched by `watch` |
-| `concurrency` | `3` | Batch concurrency |
+| `concurrency` | `3` | Max concurrency for batch and web queues |
 | `watchPollIntervalMs` | `5000` | Watch poll interval (ms, min 500) |
 
 ### 3.5 `readingAssets`
@@ -157,13 +162,13 @@ Cloudflare Workers AI `baseUrl` looks like `https://api.cloudflare.com/client/v4
 ## 4. Local web workbench
 
 1. **First run**: when config is missing or invalid, the wizard opens and walks through Vault location, PDF parsing, AI service and output options. Reopen it with 向导 (wizard) at the top, or edit everything under 设置 (settings).
-2. **Import**: drop or choose a PDF, or enter an arXiv id, DOI or PDF URL under 从链接导入 (import from link). Each task starts immediately.
+2. **Import**: drop or choose a PDF, or enter an arXiv id, DOI or PDF URL under 从链接导入 (import from link). Existing non-failed tasks with the same content hash are reused automatically, and concurrency is bounded by `tasks.concurrency`.
 3. **Progress**: the task list on the left shows status and stages; failed tasks show a Chinese reason and suggestions.
-4. **Results**: preview the original PDF in the middle, and switch among original text, translation, reading assets, paper info and Bases on the right. When the MinerU output includes block coordinates, choose **区块** (Blocks) above the PDF. Select a box to highlight its original text, or select the text to return to its PDF location. Tasks without coordinates use the standard PDF preview.
+4. **Results**: preview the original PDF in the middle, and switch among original text, translation, bilingual (when enabled), reading assets, paper info and Bases on the right. When the MinerU output includes block coordinates, choose **区块** (Blocks) above the PDF. Select a box to highlight its original text, or select the text to return to its PDF location. Tasks without coordinates use the standard PDF preview.
 5. **Review**: tasks with quality warnings show 需复核 (needs review) and the warning count; the reasons are in `report.json` in the paper folder.
-6. **Retry and delete**: failed tasks can be retried, skipping completed stages; tasks that had not finished before the web app restarted are marked failed and can be retried too. Delete removes only the task record and uploaded PDF, not the notes in the Vault.
+6. **Retry and delete**: failed tasks can be retried, skipping completed stages; tasks that had not finished before the web app restarted are marked failed and can be retried too. Delete removes only the task record and temporary uploaded PDF copies inside the upload dir, never CLI-referenced originals or notes in the Vault.
 
-Web and CLI task records are independent.
+Web and CLI share task records under `tasks.stateDir`.
 
 ## 5. CLI
 
@@ -192,6 +197,7 @@ A successful import writes `<vault>/<documentDir>/<slug>/`:
 | --- | --- |
 | `<slug>.index.md` | Index note: links to original / translation / PDF / reading assets, language detection, metadata, auto-links |
 | `<slug>.zh.md` | Chinese translation; the original text for Chinese docs or when translation is off |
+| `<slug>.bilingual.md` | Bilingual note (when `translation.bilingual` is enabled) |
 | `<slug>.original.md` | Original Markdown |
 | `<original file name>.pdf` | Copy of the PDF |
 | `摘要.md`, `术语表.md`, `问答.md` | Reading assets (when enabled) |
@@ -200,7 +206,7 @@ A successful import writes `<vault>/<documentDir>/<slug>/`:
 
 `<documentDir>/` also gets reference stub notes (created when no note with the same title exists in the Vault) and `数据库.base`.
 
-**Note:** re-importing a paper wipes its paper folder before writing; don't keep hand-written notes inside paper folders. A different paper with the same first heading goes to a new folder with a hash suffix (e.g. `<slug>-1a2b3c4d/`) instead of overwriting.
+**Note:** re-importing a paper cleans only managed artifacts (`images/`, `*.original.md`, `*.zh.md`, `*.bilingual.md`, `*.index.md`, reading assets, `report.json`), preserving user-authored notes in that folder. A different paper with the same first heading goes to a new folder with a hash suffix (e.g. `<slug>-1a2b3c4d/`) instead of overwriting.
 
 ## 7. Data and cache directories
 
@@ -211,10 +217,10 @@ A successful import writes `<vault>/<documentDir>/<slug>/`:
 | Reading-asset cache | `.pipeline/core-assets-cache` | Summary / glossary / Q&A cache |
 | Online metadata cache | `.pipeline/core-cache` | CrossRef / OpenAlex responses |
 | Journal metrics | `.pipeline/journal-metrics.sqlite` | EasyScholar results |
-| CLI tasks | `.pipeline/tasks` | `state.yaml` |
+| Unified task store | `.pipeline/tasks` | `state.yaml` (shared by CLI and web) |
 | Inbox | `.pipeline/inbox` | PDFs waiting to be imported |
 | CLI downloads | `.pipeline/downloads` | PDFs imported by link |
-| Web data | `.pipeline/desktop-web/` | `uploads/`, `downloads/`, `tasks/tasks.json` |
+| Web data | `.pipeline/desktop-web/` | `uploads/`, `downloads/`, fallback `tasks/` before config |
 
 All defaults above are relative to the config file's directory. All are in `.gitignore`. Deleting a cache dir means the next import calls MinerU or the AI service again.
 

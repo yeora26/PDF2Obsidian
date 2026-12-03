@@ -17,9 +17,9 @@ Two ways to use it:
 
 ### 1.2 Design principles
 
-1. **One pipeline.** Both CLI and web call `importPdf` in `packages/pipeline`; apps only handle input, task state and display.
+1. **One pipeline.** Both CLI and web call `importPdf` in `packages/core/src/pipeline`; apps only handle input, task state and display.
 2. **Local first.** Outputs go only to the local Vault. External services (MinerU official API, AI service, CrossRef / OpenAlex, EasyScholar) are each behind a config switch and can be combined into a fully local setup (local MinerU + Ollama + online metadata off).
-3. **Cache what can be cached.** Translation, reading assets, online metadata and journal metrics are cached locally; CLI tasks are reused by content hash so quota is not spent twice.
+3. **Cache what can be cached.** Translation, reading assets, online metadata and journal metrics are cached locally; tasks (shared by CLI and web) are reused by content hash so quota is not spent twice.
 4. **Resumable.** Each stage's state is persisted; a retry after failure skips completed stages.
 5. **Config validated in one place.** Defaults and validation are defined once, in the zod schema used by `loadConfig`.
 
@@ -34,17 +34,13 @@ flowchart LR
     WEB[apps/desktop-web<br/>Next.js]
   end
   subgraph packages
-    TASKS[tasks<br/>task store · batch · watch]
-    PIPE[pipeline<br/>importPdf · resolvePdfSource]
-    CORE[core<br/>config · MinerU · translation · metadata · Obsidian · quality]
-    PROV[providers<br/>openai-compatible · ollama]
+    CORE[packages/core<br/>config · parsing · translation · metadata · Obsidian · pipeline · tasks · quality]
   end
-  CLI --> TASKS --> PIPE
-  CLI --> PIPE
-  WEB --> PIPE
-  PIPE --> CORE --> PROV
+  CLI --> CORE
+  WEB --> CORE
+  CORE -.-> ARXIV[(arXiv HTML<br/>official HTML conversion)]
   CORE -.-> MINERU[(MinerU<br/>official API / local service / CLI)]
-  PROV -.-> AI[(AI service<br/>DeepSeek · Cloudflare · OpenAI · OpenRouter · Ollama)]
+  CORE -.-> AI[(AI service<br/>DeepSeek · Cloudflare · OpenAI · OpenRouter · Ollama)]
   CORE -.-> META[(CrossRef · OpenAlex · EasyScholar)]
   CORE --> VAULT[(Obsidian Vault)]
 ```
@@ -56,21 +52,28 @@ flowchart LR
 | Language and runtime | TypeScript (ESM, strict), Node.js >= 20 |
 | Package manager | pnpm 10 workspace (`apps/*`, `packages/*`) |
 | Config | YAML (`yaml`) + zod 4 validation |
-| PDF parsing | MinerU (official API `mineru.net`, HTTP service or local CLI); result archives unpacked with `fflate` |
-| LLM calls | Own OpenAI-compatible and Ollama clients (`packages/providers`), no vendor SDK |
+| Document parsing | arXiv official HTML direct conversion (`preferArxivHtml`) + MinerU (official API `mineru.net`, HTTP service or local CLI); result archives unpacked with `fflate` |
+| LLM calls | Own OpenAI-compatible and Ollama clients (`packages/core/src/llm`), no vendor SDK |
 | CLI | `commander`, run with `tsx` in development |
-| Local web | Next.js 15 App Router, React 19, plain CSS |
+| Local web | Next.js 15 App Router, React 19, plain CSS, `@radix-ui/react-dialog`, `react-markdown` + KaTeX, `pdfjs-dist` |
+| Unit tests | Node.js built-in `node:test` (`packages/core/test/*.test.ts`, `pnpm test`) |
 
 ### 2.3 Packages and dependency direction
 
-Dependencies go one way: `providers` ← `core` ← `pipeline` ← `tasks` ← apps. Each package compiles with `tsc` to `dist/`, and apps import the compiled output, so run `pnpm build:packages` after changing a package (the `dev:cli` and `dev:oss` scripts do this automatically).
+Dependencies go one way: `packages/core` ← apps (`apps/cli`, `apps/desktop-web`). `@pdf2obsidian/core` compiles with `tsc` to `dist/` (exporting `.` and browser-safe `./presets`), and apps import the compiled output, so run `pnpm build:packages` after changing it (the `dev:cli`, `dev:oss` and `test` scripts do this automatically).
 
-| Package | Responsibility |
+| Module (`packages/core/src/`) | Responsibility |
 | --- | --- |
-| `@pdf2obsidian/providers` | Text-generation client interface `TextGenerationClient.generateText({ systemPrompt, userPrompt })`, created per `provider` |
-| `@pdf2obsidian/core` | Config; MinerU calls; Markdown chunking and translation; metadata extraction, online enrichment, journal metrics and citation formats; reading assets; auto-links, reference stubs, note export, Bases; quality report; utilities |
-| `@pdf2obsidian/pipeline` | The six-stage `importPdf`; `resolvePdfSource` turns a local path / arXiv id / DOI / PDF URL into a local PDF |
-| `@pdf2obsidian/tasks` | CLI task store, batch pool, retry, inbox watch, and the event wrapper `runCoreImportTask` |
+| `config` | `AppConfig` types, zod schema & defaults (`load-config.ts`), AI presets (`ai-presets.ts`), runtime validation (`runtime-validation.ts`) |
+| `llm` | Text-generation client interface `TextGenerationClient.generateText({ systemPrompt, userPrompt })`, OpenAI-compatible and Ollama clients |
+| `storage` | Unified `parseDocument`, arXiv HTML direct conversion, MinerU runner, file-system helpers |
+| `markdown`, `translation` | Heading-aware chunking, glossary-first extraction, concurrent chunked translation with structure guard, cache and retries, bilingual note generation |
+| `metadata` | Text extraction, CrossRef / OpenAlex enrichment, EasyScholar journal metrics (SQLite cache) and citation formats |
+| `reading` | Summary, glossary and Q&A generation with its own cache |
+| `obsidian` | Auto-links, reference-alias discovery, reference stubs, note export (original / zh / bilingual / index), Bases database |
+| `pipeline` | The six-stage `importPdf`, `resolvePdfSource` (local / arXiv / DOI / URL), safe managed-file cleanup |
+| `tasks` | Shared task store (`state.yaml`) for CLI and web, batch pool, retry and inbox watch |
+| `quality`, `utils` | `report.json` quality report; slug, hash, language detection, frontmatter and link rewriting |
 
 ## 3. Configuration
 
@@ -92,33 +95,33 @@ Dependencies go one way: `providers` ← `core` ← `pipeline` ← `tasks` ← a
 
 ### 3.3 Migration
 
-The legacy `translation.provider: deepseek` is turned into `provider: openai-compatible` + `preset: deepseek` on load; the web's `normalizeConfigData` does the same before saving and filters `metadata.online.providers` to the supported `crossref` / `openalex`.
+The legacy `translation.provider: deepseek` is turned into `provider: openai-compatible` + `preset: deepseek` on load; the web's `normalizeRawConfigData` does the same before saving and filters `metadata.online.providers` to the supported `crossref` / `openalex`.
 
 ### 3.4 Web save and pre-flight checks
 
-- Save: form data is written to a temp file `.pipeline/desktop-web/config-<uuid>.yaml` and validated with `loadConfig`; only then is the real config overwritten. Validation errors are formatted as Chinese "field: reason" messages. Saving rewrites the YAML; existing comments are lost.
-- Pre-flight `validateLocalRuntimeConfig` runs before each task: MinerU token env var (`official` mode), whether `apiUrl` / `baseUrl` are valid URLs, leftover placeholders, `baseUrl` wrongly ending in `/chat/completions`, the Cloudflare URL shape, and whether the key env var is set. The AI service is still checked when translation is off but reading assets are on.
+- Save: form data is validated in memory with `parseConfigObject`; only then is the real config overwritten. Validation errors are formatted as Chinese "field: reason" messages. Saving rewrites the YAML; existing comments are lost.
+- Pre-flight `validateLocalRuntimeConfig` runs before each task: MinerU token env var (`official` mode when MinerU validation is not skipped), whether `apiUrl` / `baseUrl` are valid URLs, leftover placeholders, `baseUrl` wrongly ending in `/chat/completions`, the Cloudflare URL shape, and whether the key env var is set. The AI service is still checked when translation is off but reading assets are on. When an arXiv id is present and `mineru.preferArxivHtml` is true, MinerU pre-flight checks are skipped.
 
-## 4. Import pipeline (packages/pipeline)
+## 4. Import pipeline (packages/core/src/pipeline)
 
 ### 4.1 Entry point and stages
 
-`importPdf({ pdfPath, config, onStep, completedSteps })` runs six stages and reports each through `onStep` as `running / completed / failed / skipped`:
+`importPdf({ pdfPath, config, arxivId, onStep, completedSteps })` runs six stages and reports each through `onStep` as `running / completed / failed / skipped`:
 
 | Stage | Does |
 | --- | --- |
 | `upload` | Check the path is a file, compute SHA-256 (`sourceHash`) |
-| `mineru` | Copy the PDF to `<mineru.outputDir>/<runId>/document.pdf`, call MinerU, delete the copy |
-| `normalize` | Find the primary Markdown, derive `slug` from its first heading (with a hash suffix if that folder belongs to another paper), wipe and rebuild `<vault>/<documentDir>/<slug>/`, copy images |
-| `translate` | Detect language; skip for Chinese or when disabled, otherwise translate in chunks |
-| `obsidian_export` | Write `*.original.md`, `*.zh.md`, `*.index.md`, copy the PDF, extract references and create stub notes |
+| `mineru` | Call `parseDocument`: prefer arXiv official HTML direct conversion when `mineru.preferArxivHtml` is true and `arxivId` is present, falling back to MinerU (copy the PDF to `<mineru.outputDir>/<runId>/document.pdf`, delete the copy afterwards) |
+| `normalize` | Find the primary Markdown, derive `slug` from its first heading (with a hash suffix if that folder belongs to another paper), clean only managed artifacts inside `<vault>/<documentDir>/<slug>/` (preserving user-authored notes), copy images and rewrite links |
+| `translate` | Detect language; skip for Chinese or when disabled, otherwise translate concurrently in chunks (supporting `skipReferences`, `glossaryFirst` and structure-guard checks) |
+| `obsidian_export` | Write `*.original.md`, `*.zh.md`, optional `*.bilingual.md`, `*.index.md`, copy the PDF, extract references and create stub notes |
 | `quality_check` | Write `report.json` |
 
-Between `translate` and `obsidian_export`, enrichment steps that are not named stages run: reference-alias discovery and auto-linking, metadata extraction and online enrichment, reading-asset generation. After all stages the Bases file is rewritten and `import-result.json` is written to the MinerU output dir. Step details, caches and resume behaviour: [PDF Import Pipeline](topics/pdf-import-pipeline.md).
+Between `translate` and `obsidian_export`, enrichment steps that are not named stages run: reference-alias discovery and auto-linking, metadata extraction and online enrichment, reading-asset generation. After all stages the Bases file is rewritten and `import-result.json` is written to the parse output dir. Step details, caches and resume behaviour: [PDF Import Pipeline](topics/pdf-import-pipeline.md).
 
-### 4.2 MinerU modes
+### 4.2 Parsing and MinerU modes
 
-`runMineru` (`packages/core/src/storage/mineru-runner.ts`) routes by `mineru.mode`:
+`parseDocument` (`packages/core/src/storage/document-parser.ts`) tries arXiv HTML conversion (`arxiv-html-parser.ts`) first, and falls back to `runMineru` (`packages/core/src/storage/mineru-runner.ts`) routed by `mineru.mode`:
 
 | `mode` | Behaviour |
 | --- | --- |
@@ -128,8 +131,9 @@ Between `translate` and `obsidian_export`, enrichment steps that are not named s
 
 ### 4.3 Translation and AI service
 
-- `chunkMarkdown` splits along headings into chunks of at most `translation.chunkCharLimit` characters; each chunk's user message carries the document title, heading path and chunk number to reduce term drift.
-- Each chunk checks the cache first; misses call the model and retry up to `maxRetries` with linear back-off.
+- `chunkMarkdown` splits along headings into chunks of at most `translation.chunkCharLimit` characters and marks trailing `References` sections (left untranslated when `skipReferences` is enabled); each chunk's user message carries the document title, heading path, chunk number and optional extracted glossary (`glossaryFirst`) to reduce term drift.
+- Each chunk checks the cache first; misses call the model concurrently up to `translation.concurrency`, validate output with structure-guard checks (formulas, images, code blocks, tables), and retry up to `maxRetries`.
+- When `translation.bilingual` is enabled, an extra `<slug>.bilingual.md` note is generated (Chinese primary with collapsible original).
 - `provider: openai-compatible` serves DeepSeek, Cloudflare Workers AI, OpenAI, OpenRouter and custom services (`preset` is only a label and drives the form); `provider: ollama` calls a local Ollama.
 - Reading assets reuse the translation AI service config with their own prompt and cache dir.
 
@@ -137,7 +141,7 @@ Between `translate` and `obsidian_export`, enrichment steps that are not named s
 
 `report.json` has `status` `completed` or `needs_review`. Warnings come from heading or image count mismatches, missing image files, missing or invalid frontmatter, and metadata / reading-asset warnings (including failed reading assets). `metrics` records chunk count, cache hits, auto-link count, metadata field count and sources, etc. The result goes into `ImportPdfResult.qualityStatus` / `qualityWarningCount`: task status stays `completed`, and the CLI task line and the web task list additionally show 需复核 (needs review) with the warning count.
 
-## 5. Task management (packages/tasks, CLI)
+## 5. Task management (packages/core/src/tasks)
 
 ### 5.1 Task store
 
@@ -163,7 +167,7 @@ Between `translate` and `obsidian_export`, enrichment steps that are not named s
 
 | Path | Component | Content |
 | --- | --- | --- |
-| `/` | `LocalWorkspace` | Left: upload PDF (multiple files, or drop anywhere on the window), import by link (arXiv / DOI / URL), task list (filtered by all / running / done / failed, each item shows per-stage status), delete and retry. Middle: original PDF preview (with optional PDF block-to-source linking), or a setup guide when the config is invalid. Right: original text, translation, reading assets (summary / glossary / Q&A), paper info, Bases structure overview, with an `obsidian://open?path=` link that opens the current note in Obsidian. The Markdown preview renders tables, formulas (KaTeX), images and wikilink styling. Pane widths are draggable and the left rail collapses |
+| `/` | `LocalWorkspace` | Left: upload PDF (multiple files, or drop anywhere on the window), import by link (arXiv / DOI / URL), task list (filtered by all / running / done / failed, each item shows per-stage status), delete and retry. Middle: original PDF preview (with optional PDF block-to-source linking), or a setup guide when the config is invalid. Right: original text, translation, bilingual (when enabled), reading assets (summary / glossary / Q&A), paper info, Bases structure overview, with an `obsidian://open?path=` link that opens the current note in Obsidian. The Markdown preview renders tables, formulas (KaTeX), images and wikilink styling. Pane widths are draggable and the left rail collapses |
 | `/` dialog | `OnboardingWizard` | First-run wizard: location → parsing → AI → output. Opens automatically when config is missing or invalid and the user has not completed or dismissed it (kept in browser `localStorage`) |
 | `/settings` | `SettingsWorkspace` | Advanced settings: form for the whole config; sticky top bar with save, section navigation on the left |
 
@@ -171,14 +175,14 @@ The task list polls `/api/tasks` every 1.8 s. Shortcuts: `/` focuses the link in
 
 ### 6.2 Local task queue
 
-`lib/local-tasks.ts` has its own task queue, separate from the CLI:
+`lib/local-tasks.ts` reuses the unified `createTaskStateStore` from `@pdf2obsidian/core`:
 
-- Tasks live in an in-process `Map` (kept on `globalThis` so all Next.js routes share one), written to `.pipeline/desktop-web/tasks/tasks.json` (under the workspace root) on every change.
-- On the first read of the task index after the process starts, `queued` / `running` tasks left over from the previous run are marked `failed` (saying they did not finish before the restart) and can be retried to resume.
-- Uploads are saved as `.pipeline/desktop-web/uploads/<taskId>-<file name>`; link imports download to `.pipeline/desktop-web/downloads/` and are moved into the upload dir.
-- A task starts as soon as it is created; there is no concurrency limit and no reuse by hash.
+- When config exists, tasks are persisted under `tasks.stateDir` (default `.pipeline/tasks/<taskId>/state.yaml`), shared with the CLI; before initial config is saved, it falls back to `.pipeline/desktop-web/tasks`. Only the in-process scheduler (`running` set + `queue`) lives on `globalThis` so all Next.js routes share one scheduler.
+- On the first read after process start, `ensureInterruptedCleaned` marks left-over `queued` / `running` tasks as `failed` (saying they did not finish before the restart) so they can be retried to resume.
+- Uploads are saved as `.pipeline/desktop-web/uploads/<timestamp>-<short-uuid>-<file name>`; link imports download to `.pipeline/desktop-web/downloads/` and are moved into the upload dir.
+- Both uploads and link imports reuse existing non-failed tasks by content hash (`reuseExisting: true`, removing duplicate uploaded copies); concurrent execution is bounded by `tasks.concurrency`.
 - Progress is estimated per stage (at most 96 %, 100 % on completion); at most 240 log lines are kept.
-- Retry keeps completed / skipped stages; running or queued tasks cannot be deleted or retried; deleting removes the uploaded PDF but not the notes in the Vault.
+- Retry keeps completed / skipped stages; running or queued tasks cannot be deleted or retried; deleting removes only temporary copies inside the upload dir and never deletes CLI-referenced originals or notes in the Vault.
 
 ### 6.3 Error diagnosis
 
@@ -199,7 +203,7 @@ The web API is for the local page only. All routes run in the Node.js runtime an
 | `DELETE /api/tasks/:id` | — | `{ ok: true }`; 400 while running |
 | `GET /api/tasks/:id/pdf` | — | The original PDF, `Content-Type: application/pdf`, inline |
 | `GET /api/tasks/:id/layout` | Optional `image=<block ID>` | `{ blocks, message? }` from the parse output, or the image associated with the block. Returns an empty array and message when coordinates are unavailable |
-| `GET /api/tasks/:id/artifact?kind=` | `kind` ∈ `original`, `translated`, `index`, `database`, `summary`, `terms`, `qa` | `{ path, content }`; 404 with a Chinese explanation if not generated |
+| `GET /api/tasks/:id/artifact?kind=` | `kind` ∈ `original`, `translated`, `bilingual`, `index`, `database`, `summary`, `terms`, `qa` | `{ path, content }`; 404 with a Chinese explanation if not generated |
 | `GET /api/tasks/:id/image?path=` | `path`: an image path relative to the note (e.g. `images/a.png`) | The image; only png / jpg / jpeg / gif / webp / bmp inside the paper folder's image directory (`vault.imageDirName`), 400 if the path escapes it or the type is not allowed |
 
 ## 8. Data and storage
@@ -208,14 +212,14 @@ The web API is for the local page only. All routes run in the Node.js runtime an
 
 | Path | Content | Written by |
 | --- | --- | --- |
-| `<mineru.outputDir>/<runId>/` | MinerU output (Markdown, images, JSON), `import-result.json` | pipeline |
-| `translation.cacheDir` | One `<sha256>.md` per translated chunk | core/translation |
-| `readingAssets.cacheDir` | One `<sha256>.md` per reading asset | core/reading |
-| `metadata.online.cacheDir` | `<provider>-<hash>.json` | core/metadata |
-| `metadata.journalMetrics.sqlite.path` | Journal metrics SQLite cache | core/metadata |
-| `tasks.stateDir/<taskId>/state.yaml` | CLI task state | tasks |
-| `.pipeline/downloads/` | CLI link-import downloads | cli |
-| `.pipeline/desktop-web/` | Web uploads, downloads, task index `tasks/tasks.json`, config temp files | desktop-web |
+| `<mineru.outputDir>/<runId>/` | MinerU / arXiv HTML output (Markdown, images, JSON), `import-result.json` | `core/pipeline` |
+| `translation.cacheDir` | One `<sha256>.md` per translated chunk | `core/translation` |
+| `readingAssets.cacheDir` | One `<sha256>.md` per reading asset | `core/reading` |
+| `metadata.online.cacheDir` | `<provider>-<hash>.json` | `core/metadata` |
+| `metadata.journalMetrics.sqlite.path` | Journal metrics SQLite cache | `core/metadata` |
+| `tasks.stateDir/<taskId>/state.yaml` | Unified task state (shared by CLI and web) | `core/tasks` |
+| `.pipeline/downloads/` | CLI link-import downloads | `apps/cli` |
+| `.pipeline/desktop-web/` | Web uploads (`uploads/`), downloads (`downloads/`), fallback task dir before config (`tasks/`) | `apps/desktop-web` |
 
 Defaults are in [user guide §7](user-guide.md#7-data-and-cache-directories); relative paths resolve against the config file's directory (§3.2).
 
@@ -226,6 +230,7 @@ Defaults are in [user guide §7](user-guide.md#7-data-and-cache-directories); re
   <slug>/
     <slug>.index.md       # index note: links, metadata, auto-links
     <slug>.zh.md          # translation (original text for Chinese docs or when translation is off)
+    <slug>.bilingual.md   # bilingual note (when translation.bilingual is enabled)
     <slug>.original.md    # original Markdown
     <original file name>.pdf
     摘要.md  术语表.md  问答.md   # reading assets (names configurable)
@@ -235,15 +240,15 @@ Defaults are in [user guide §7](user-guide.md#7-data-and-cache-directories); re
   数据库.base             # Bases database (filter type == "index")
 ```
 
-All three notes carry YAML frontmatter: `title`, paper metadata (`authors`, `year`, `journal`, `doi`, `impactFactor`, `jcrQuartile`, `casQuartile`, …), `lang`, `sourceHash`, wiki-links to each other, `createdAt`, translation provider and model, `translationSkipped`; the index note also has `type: index`.
+Notes carry YAML frontmatter: `title`, paper metadata (`authors`, `year`, `journal`, `doi`, `impactFactor`, `jcrQuartile`, `casQuartile`, …), `lang`, `sourceHash`, wiki-links to each other, `createdAt`, translation provider and model, `translationSkipped`; the index note also has `type: index`.
 
 ### 8.3 Task data model
 
-**CLI `PipelineTaskState`** (`state.yaml`): `taskId`, `sourcePath`, `sourceHash`, `status` (`queued | running | completed | failed | skipped`), `createdAt` / `updatedAt` / `startedAt` / `finishedAt`, `slug`, `result` (`ImportPdfResult`), `error`, `steps` (per stage `{ status, startedAt, completedAt, error }`).
+**Unified `PipelineTaskState`** (`state.yaml`, shared by CLI and web): `taskId`, `sourcePath`, `sourceHash`, `fileName?`, `arxivId?`, `status` (`queued | running | completed | failed | skipped`), `progress?`, `createdAt` / `updatedAt` / `startedAt` / `finishedAt`, `slug`, `result` (`ImportPdfResult`), `error`, `steps` (per stage `{ status, message?, startedAt, completedAt, error }`), `logs?`.
 
-**Web `LocalTask`** (element of the `tasks.json` array): `id`, `fileName`, `pdfPath`, `status` (`queued | running | completed | failed`), `progress` (0–100), time fields, `error`, `result`, `steps` (`[{ step, status, message, updatedAt }]`), `logs`.
+**Web view `LocalTask`** (projected from `PipelineTaskState` for the UI): `id`, `fileName`, `pdfPath`, `status` (`queued | running | completed | failed`), `progress` (0–100), time fields, `error`, `result`, `steps` (`[{ step, status, message, updatedAt }]`), `logs`.
 
-**`ImportPdfResult`**: `sourceHash`, `slug`, `originalNotePath`, `translatedNotePath`, `indexNotePath`, `databaseNotePath?`, `qualityStatus?` (`completed | needs_review`), `qualityWarningCount?`, `configSummary` (MinerU mode and backend, translation on/skipped, provider and model, reading assets on).
+**`ImportPdfResult`**: `sourceHash`, `mineruOutputDir?`, `slug`, `originalNotePath`, `translatedNotePath`, `bilingualNotePath?`, `indexNotePath`, `databaseNotePath?`, `referenceStubCount?`, `qualityStatus?` (`completed | needs_review`), `qualityWarningCount?`, `configSummary` (`parserEngine`, MinerU mode and backend, translation on/skipped, provider and model, reading assets on).
 
 ## 9. Known issues and doc/code differences
 
@@ -251,8 +256,6 @@ Limitations and differences found while checking the code that are still in plac
 
 | # | Observation | Code |
 | --- | --- | --- |
-| 1 | The CLI and the web each keep their own task records and don't see each other; web tasks are not reused by content hash and have no concurrency limit | `packages/tasks`, `apps/desktop-web/lib/local-tasks.ts` |
-| 2 | Re-importing the same paper wipes its paper folder first; files the user added there are deleted | `import-pdf.ts` (normalize) |
-| 3 | On resume, metadata enrichment, auto-linking and reading assets run again (their caches avoid repeat calls) | `import-pdf.ts` |
-| 4 | Besides env vars, the MinerU token is read from `.env.local` / `.env` in the **process cwd**, not the config dir; on the web, Next.js loads `apps/desktop-web/.env*` into the environment | `mineru-runner.ts` |
-| 5 | Running the compiled CLI directly (`node apps/cli/dist/...`) without pnpm / npm has no `INIT_CWD`, so arguments resolve against the process cwd | `apps/cli/src/cli/main.ts` |
+| 1 | On resume, metadata enrichment, auto-linking and reading assets run again (their caches avoid repeat calls) | `packages/core/src/pipeline/import-pdf.ts` |
+| 2 | Besides env vars, the MinerU token is read from `.env.local` / `.env` in the **process cwd**, not the config dir; on the web, Next.js loads `apps/desktop-web/.env*` into the environment | `packages/core/src/storage/mineru-runner.ts` |
+| 3 | Running the compiled CLI directly (`node apps/cli/dist/...`) without pnpm / npm has no `INIT_CWD`, so arguments resolve against the process cwd | `apps/cli/src/cli/main.ts` |

@@ -2,7 +2,7 @@
 
 状态：现状说明。English: [PDF Import Pipeline](../../en/topics/pdf-import-pipeline.md)
 
-本文按代码实际执行顺序说明一篇 PDF 从输入到写入 Vault 的完整过程，以及每一步的缓存、对 Vault 的写入和已知风险。对应代码：`packages/pipeline/src/import-pdf.ts`（流水线主体）、`packages/pipeline/src/resolve-pdf-source.ts`（来源解析）、`packages/core/src/**`（各步骤实现）。概览见[系统设计 §4](../system-design.md#4-导入流水线packagespipeline)。
+本文按代码实际执行顺序说明一篇 PDF 从输入到写入 Vault 的完整过程，以及每一步的缓存、对 Vault 的写入和已知风险。对应代码：`packages/core/src/pipeline/import-pdf.ts`（流水线主体）、`packages/core/src/pipeline/resolve-pdf-source.ts`（来源解析）、`packages/core/src/**`（各步骤实现）。概览见[系统设计 §4](../system-design.md#4-导入流水线packagescoresrcpipeline)。
 
 ```mermaid
 flowchart TD
@@ -36,36 +36,35 @@ flowchart TD
 确认路径是文件，计算 SHA-256 得到 `sourceHash`。由此生成：
 
 - `runId` = 文件名 slug 前 15 个字符 + `-` + 哈希前 16 个字符；解析目录为 `<mineru.outputDir>/<runId>/`。
-- 命令行任务的 `taskId` 与任务复用也基于该哈希（见[系统设计 §5](../system-design.md#5-任务管理packagestasks命令行)）。
+- 任务的 `taskId` 与任务复用也基于该哈希（见[系统设计 §5](../system-design.md#5-任务管理packagescoresrctasks)）。
 
 ## 3. mineru
 
-1. 把 PDF 复制为 `<解析目录>/document.pdf`（避免文件名中的特殊字符影响 MinerU），解析结束后删除副本。
-2. 按 `mineru.mode` 调用官方 API、HTTP 服务或本地命令（[系统设计 §4.2](../system-design.md#42-mineru-运行模式)）。
+1. 调用 `parseDocument`：当 `mineru.preferArxivHtml` 为真且存在 `arxivId` 时，优先尝试拉取 arXiv 官方 HTML 直接转换为 Markdown 与图片，失败时自动回退到 MinerU。
+2. 回退到 MinerU 时，把 PDF 复制为 `<解析目录>/document.pdf`（避免文件名中的特殊字符影响 MinerU），按 `mineru.mode` 调用官方 API、HTTP 服务或本地命令（[系统设计 §4.2](../system-design.md#42-解析与-mineru-运行模式)），解析结束后删除副本。
 3. 官方 API 结果是 zip，下载后解压到解析目录。
 
-缓存：解析目录本身。续跑时如果 `mineru` 已完成就不再调用 MinerU，直接读已有产物。修改 `runId` 的组成会让所有论文重新解析。
+缓存：解析目录本身。续跑时如果 `mineru` 已完成就不再调用解析引擎，直接读已有产物。修改 `runId` 的组成会让所有论文重新解析。
 
 ## 4. normalize
 
 1. `findPrimaryMarkdown` 在解析目录中找到主 Markdown（优先名为 `document` 的文件）。
 2. 取首个标题作为原文标题（没有则用文件名），`toSlug` 生成基础 slug。`resolveUniqueSlug` 读取 `<documentDir>/<基础 slug>/<基础 slug>.index.md` 的 `sourceHash`：目录不存在、没有索引页或哈希相同时用基础 slug；属于另一篇论文时用 `<基础 slug>-<哈希前 8 位>`。
-3. 论文目录 `documentRoot` = `<vault.path>/<vault.documentDir>/<slug>/`。**先整体删除该目录**，再新建，并把 MinerU 的 `images/` 复制为 `<documentRoot>/<imageDirName>/`。
+3. 论文目录 `documentRoot` = `<vault.path>/<vault.documentDir>/<slug>/`。调用 `cleanManagedDocumentFiles` 仅清理受管产物（`images/`、`*.original.md`、`*.zh.md`、`*.bilingual.md`、`*.index.md`、阅读材料、`report.json`），**保留用户在该目录内手写的笔记**，再把解析产出的 `images/` 复制为 `<documentRoot>/<imageDirName>/`。
 4. `rewriteMarkdownAssetLinks` 把 Markdown 中的图片链接改为 Vault 内路径。
 
-续跑时跳过删除与复制，但仍会重新读取主 Markdown、计算 slug（后续步骤需要）。
-
-风险：重新导入同一篇论文会删除论文目录内用户自己添加的文件。
+续跑时跳过清理与复制，但仍会重新读取主 Markdown、计算 slug（后续步骤需要）。
 
 ## 5. translate
 
 1. `detectMarkdownLanguage` 去掉 frontmatter、代码、链接、URL、数字与标点后统计汉字与拉丁字母：汉字 ≥ 120 且占比足够时判为 `zh-CN`；拉丁字母 ≥ 120 且汉字占比 < 8% 时判为 `en`；否则 `unknown`。
 2. `zh-CN` 或 `translation.enabled: false` 时跳过翻译，译文笔记使用原文。
 3. 否则 `translateMarkdownInChunks`：
-   - `chunkMarkdown` 先按标题切出语义段（保留标题路径），再拆超长段、合并小块，每块不超过 `chunkCharLimit`。
-   - 每块缓存键 = sha256(provider、preset、baseUrl、model、systemPrompt、块内容)，缓存文件 `<translation.cacheDir>/<键>.md`。
-   - 未命中时发送：系统提示词 + 用户消息（文档标题、当前章节路径、块序号、翻译要求、块内容）；失败按 `maxRetries` 重试，间隔 1 s、2 s ……
-   - 各块译文以空行拼接。
+   - `chunkMarkdown` 先按标题切出语义段（保留标题路径，并标记末尾 `References` / `参考文献` 章节），再拆超长段、合并小块，每块不超过 `chunkCharLimit`。`skipReferences` 开启时直接保留参考文献块原文。
+   - `glossaryFirst` 开启时，翻译前先基于标题、摘要与小节名抽取术语表并注入提示词。
+   - 每块缓存键 = sha256(provider、preset、baseUrl、model、systemPrompt、块内容、可选 `#glossary` 段)，缓存文件 `<translation.cacheDir>/<键>.md`。
+   - 未命中时按 `translation.concurrency` 并发发送系统提示词 + 用户消息，译文经结构守卫校验（公式、图片、代码块、表格结构），失败按 `maxRetries` 退避重试。
+   - 各块译文以空行拼接；开启 `translation.bilingual` 时额外生成中英双语对照内容（`<slug>.bilingual.md`）。
 4. 续跑时如果 `translate` 已完成，从已有 `<slug>.zh.md` 去掉 frontmatter 后作为译文。
 
 缓存：换模型、服务地址或提示词都会让全部块重新翻译；改分块规则或用户消息格式同样如此（后者不在缓存键中，但会改变译文——改动时应考虑是否清缓存）。

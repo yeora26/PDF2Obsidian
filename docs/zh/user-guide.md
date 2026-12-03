@@ -46,7 +46,7 @@ pnpm dev:oss
 PDF2OBSIDIAN_CONFIG=/path/to/pdf2obsidian.config.yaml pnpm dev:oss
 ```
 
-构建：`pnpm build:packages`（共享包）、`pnpm build:cli`、`pnpm build:oss`。
+构建：`pnpm build:packages`（核心包）、`pnpm build:cli`、`pnpm build:oss`。单元测试：`pnpm test`。
 
 ## 3. 配置
 
@@ -74,6 +74,7 @@ PDF2OBSIDIAN_CONFIG=/path/to/pdf2obsidian.config.yaml pnpm dev:oss
 | `modelVersion` | `vlm` | 官方 API 云端模型：`vlm`（高精度）或 `pipeline` |
 | `modelSource` | — | 本地模型来源，如 `modelscope` |
 | `formula` / `table` / `imageAnalysis` | — | 公式、表格、图片分析开关 |
+| `preferArxivHtml` | `true` | 输入为 arXiv 论文时优先使用 arXiv 官方 HTML 直转，失败时回退 MinerU |
 
 ### 3.3 `translation`
 
@@ -87,18 +88,22 @@ PDF2OBSIDIAN_CONFIG=/path/to/pdf2obsidian.config.yaml pnpm dev:oss
 | `apiKeyEnv` / `apiKey` | — | Key 的环境变量名（推荐）或明文 Key；非 Ollama 且启用翻译时二选一必填 |
 | `systemPrompt` | 必填 | 翻译提示词 |
 | `chunkCharLimit` | `24000` | 每个翻译块的最大字符数 |
+| `concurrency` | `3` | 分块并发翻译数（云端推荐 3–5，本地 Ollama 建议设为 1） |
+| `skipReferences` | `true` | 自动跳过末尾 References / 参考文献章节以节省 Token |
+| `glossaryFirst` | `true` | 翻译前先抽取术语表并注入提示词以统一全文译名 |
+| `bilingual` | `false` | 开启后额外生成 `<slug>.bilingual.md` 中英双语对照笔记 |
 | `cacheDir` | `.pipeline/core-cache` | 翻译缓存目录 |
 | `maxRetries` | `3` | 每块最多尝试次数 |
 
 Cloudflare Workers AI 的 `baseUrl` 形如 `https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1`。
 
-### 3.4 `tasks`（命令行）
+### 3.4 `tasks`
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
-| `stateDir` | `.pipeline/tasks` | 任务状态目录 |
+| `stateDir` | `.pipeline/tasks` | 任务状态目录（CLI 与 Web 共享） |
 | `inboxDir` | `.pipeline/inbox` | `watch` 监听目录 |
-| `concurrency` | `3` | 批量并发数 |
+| `concurrency` | `3` | 批量与 Web 队列最大并发数 |
 | `watchPollIntervalMs` | `5000` | 监听轮询间隔（毫秒，最小 500） |
 
 ### 3.5 `readingAssets`
@@ -157,13 +162,13 @@ Cloudflare Workers AI 的 `baseUrl` 形如 `https://api.cloudflare.com/client/v4
 ## 4. 本地 Web 工作台
 
 1. **首次启动**：配置不存在或无效时自动打开向导，依次设置 Vault 位置、PDF 解析、AI 服务、输出增强；也可从页面顶部「向导」重新打开，或在「设置」中编辑全部配置。
-2. **导入**：拖入或选择 PDF；或在「从链接导入」中填 arXiv ID、DOI 或 PDF URL。每个任务立即开始处理。
+2. **导入**：拖入或选择 PDF；或在「从链接导入」中填 arXiv ID、DOI 或 PDF URL。相同内容哈希的未失败任务会自动复用，并发数受 `tasks.concurrency` 控制。
 3. **查看进度**：左侧任务列表显示状态和阶段；失败任务显示中文原因和处理建议。
-4. **查看结果**：中间预览原 PDF；右侧切换原文、译文、阅读材料、论文信息、Bases。解析产物包含区块坐标时，点击 PDF 上方的「区块」即可双向定位。点击 PDF 区块会定位并高亮右侧原文，点击原文会返回对应的 PDF 区块。缺少坐标时使用普通 PDF 预览。
+4. **查看结果**：中间预览原 PDF；右侧切换原文、译文、双语对照（开启时）、阅读材料、论文信息、Bases。解析产物包含区块坐标时，点击 PDF 上方的「区块」即可双向定位。点击 PDF 区块会定位并高亮右侧原文，点击原文会返回对应的 PDF 区块。缺少坐标时使用普通 PDF 预览。
 5. **复核**：有质量警告的任务显示「需复核」和警告数，原因见论文目录中的 `report.json`。
-6. **重试与删除**：失败任务可重试，已完成的阶段会跳过；本地 Web 重启前没跑完的任务会标为失败，同样可重试。删除只删除任务记录和上传的 PDF，不删除 Vault 中的笔记。
+6. **重试与删除**：失败任务可重试，已完成的阶段会跳过；本地 Web 重启前没跑完的任务会标为失败，同样可重试。删除只删除任务记录和上传目录内的临时 PDF 副本，不删除 CLI 引用的本地原件或 Vault 中的笔记。
 
-Web 与命令行的任务记录互相独立。
+Web 与命令行共享 `tasks.stateDir` 下的任务记录。
 
 ## 5. 命令行
 
@@ -192,6 +197,7 @@ pnpm dev:cli import paper.pdf --config ./pdf2obsidian.config.yaml
 | --- | --- |
 | `<slug>.index.md` | 索引页：原文 / 译文 / PDF / 阅读材料链接、语言检测、元信息、自动关联 |
 | `<slug>.zh.md` | 中文译文；中文文档或关闭翻译时为原文 |
+| `<slug>.bilingual.md` | 中英双语对照笔记（开启 `translation.bilingual` 时） |
 | `<slug>.original.md` | 原文 Markdown |
 | `<原文件名>.pdf` | PDF 原件副本 |
 | `摘要.md`、`术语表.md`、`问答.md` | 阅读材料（开启时） |
@@ -200,7 +206,7 @@ pnpm dev:cli import paper.pdf --config ./pdf2obsidian.config.yaml
 
 此外，`<documentDir>/` 下会有参考文献桩笔记（Vault 中尚无同名笔记时创建）和 `数据库.base`。
 
-**注意：** 重新导入同一篇论文会先清空该论文目录再写入，请不要在论文目录内存放手写笔记。首个标题相同的另一篇论文会写入带哈希后缀的新目录（如 `<slug>-1a2b3c4d/`），不会覆盖。
+**注意：** 重新导入同一篇论文只会清理受管产物（`images/`、`*.original.md`、`*.zh.md`、`*.bilingual.md`、`*.index.md`、阅读材料、`report.json`），目录内手写的其他笔记会被保留。首个标题相同的另一篇论文会写入带哈希后缀的新目录（如 `<slug>-1a2b3c4d/`），不会覆盖。
 
 ## 7. 数据与缓存目录
 
@@ -211,10 +217,10 @@ pnpm dev:cli import paper.pdf --config ./pdf2obsidian.config.yaml
 | 阅读材料缓存 | `.pipeline/core-assets-cache` | 摘要 / 术语表 / 问答缓存 |
 | 在线元数据缓存 | `.pipeline/core-cache` | CrossRef / OpenAlex 响应 |
 | 期刊指标 | `.pipeline/journal-metrics.sqlite` | EasyScholar 结果 |
-| 命令行任务 | `.pipeline/tasks` | `state.yaml` |
+| 统一任务存储 | `.pipeline/tasks` | `state.yaml`（CLI 与 Web 共享） |
 | 监听目录 | `.pipeline/inbox` | 待处理 PDF |
 | 命令行下载 | `.pipeline/downloads` | 按链接导入的 PDF |
-| Web 数据 | `.pipeline/desktop-web/` | `uploads/`、`downloads/`、`tasks/tasks.json` |
+| Web 数据 | `.pipeline/desktop-web/` | `uploads/`、`downloads/` 及未配置时的兜底 `tasks/` |
 
 以上默认值都是相对配置文件所在目录的路径。全部目录已在 `.gitignore` 中。删除缓存目录会导致下次导入重新调用 MinerU 或 AI 服务。
 

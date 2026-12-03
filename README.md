@@ -36,14 +36,14 @@ flowchart LR
 | | 能力 | 说明 |
 | --- | --- | --- |
 | 📥 | PDF 导入 | 单篇、批量、目录监听；Web 端支持多选、拖到窗口任意位置，或粘贴 arXiv ID / DOI / PDF 链接 |
-| 🔍 | MinerU 解析 | 本地服务、远程服务或官方 API 三种模式，保留标题、段落、图片、表格、代码块和公式 |
-| 🌏 | 中文译文 | DeepSeek、Cloudflare、OpenAI、OpenRouter 等 OpenAI 兼容服务或本地 Ollama，带重试和缓存 |
+| 🔍 | 文档解析 | arXiv 论文支持官方 HTML 直转（免模型/免 API），其余由 MinerU（官方 API / 本地服务 / CLI）解析，保留标题、段落、图片、表格、代码块和公式 |
+| 🌏 | 中文译文 | DeepSeek、Cloudflare、OpenAI、OpenRouter 等 OpenAI 兼容服务或本地 Ollama，支持并发分块、先抽术语表、跳过参考文献、结构守卫校验、可选双语对照与缓存 |
 | 📝 | 阅读材料 | 自动生成摘要、术语表和问答，方便精读和复习 |
 | 🏷️ | 元数据补全 | 从正文抽取论文信息，可通过 CrossRef、OpenAlex、EasyScholar 补全期刊与分区 |
 | 🔗 | 自动双链 | 扫描已有 Vault 内容，为正文中的概念建立 WikiLink |
-| 🗃️ | Obsidian 导出 | 译文、原文、索引页、图片资源和 Bases 数据库 |
+| 🗃️ | Obsidian 导出 | 译文、原文、可选双语对照、索引页、图片资源和 Bases 数据库 |
 | ✅ | 质量报告 | 检查缺失图片、元数据和阅读材料，写入 `report.json` |
-| 🖥️ | 本地 Web 工作台 | 配置向导、任务队列、PDF 预览，结果预览支持公式 / 表格 / 图片，一键在 Obsidian 中打开，支持暗色模式和快捷键 |
+| 🖥️ | 本地 Web 工作台 | 配置向导、统一任务队列、PDF 预览与区块-原文双向定位，结果预览支持公式 / 表格 / 图片，一键在 Obsidian 中打开，支持暗色模式和快捷键 |
 | ⌨️ | CLI 工作流 | 适合脚本化处理、批量导入和长期监听 inbox 目录 |
 
 ## 界面预览
@@ -129,7 +129,7 @@ PDF2OBSIDIAN_CONFIG=/path/to/pdf2obsidian.config.yaml pnpm dev:oss
 
 | 左栏 | 中栏 | 右栏 |
 | --- | --- | --- |
-| 上传 / 拖入 / 链接导入，任务列表按 全部 · 处理中 · 完成 · 失败 筛选，每个任务显示各阶段进度，失败可重试 | 原 PDF 预览；配置未完成时显示配置引导 | 译文、阅读材料（摘要 / 术语表 / 问答）、论文信息、Bases；可一键在 Obsidian 中打开当前笔记 |
+| 上传 / 拖入 / 链接导入，任务列表按 全部 · 处理中 · 完成 · 失败 筛选，每个任务显示各阶段进度，失败可重试 | 原 PDF 预览（支持可选的 PDF 区块与原文双向定位）；配置未完成时显示配置引导 | 原文、译文、双语对照（开启时）、阅读材料（摘要 / 术语表 / 问答）、论文信息、Bases；可一键在 Obsidian 中打开当前笔记 |
 
 栏与栏之间的分隔线可以拖动调整宽度（双击恢复默认），左栏可以收起；左上角可在跟随系统、浅色、暗色之间切换主题。
 
@@ -141,7 +141,7 @@ PDF2OBSIDIAN_CONFIG=/path/to/pdf2obsidian.config.yaml pnpm dev:oss
 | `↑` / `↓` | 在当前筛选的任务之间切换 |
 | `Esc` | 退出输入框 |
 
-本地 Web 的上传文件默认放在 `.pipeline/desktop-web/uploads`，任务索引放在 `.pipeline/desktop-web/tasks/tasks.json`（与 CLI 的任务记录相互独立）。
+本地 Web 的上传文件默认放在 `.pipeline/desktop-web/uploads`，任务状态与 CLI 共享 `tasks.stateDir`（默认 `.pipeline/tasks/<taskId>/state.yaml`，未配置时回退到 `.pipeline/desktop-web/tasks`）。
 
 ## CLI 用法
 
@@ -236,6 +236,7 @@ mineru:
   formula: false
   table: false
   imageAnalysis: false
+  preferArxivHtml: true
 ```
 
 常用字段：
@@ -248,6 +249,7 @@ mineru:
 - `modelVersion`：官方 API 云端模型版本，`vlm`（高精度）或 `pipeline`（常规），仅 `mode` 为 `official` 时生效。
 - `apiTokenEnv`：官方 API Token 或环境变量名，仅 `mode` 为 `official` 时生效。
 - `formula`、`table`、`imageAnalysis`：公式、表格和图片分析开关。
+- `preferArxivHtml`：输入为 arXiv 论文时优先使用 arXiv 官方 HTML 直转（默认 `true`），失败时自动回退 MinerU。
 
 ### 翻译
 
@@ -260,6 +262,10 @@ translation:
   baseUrl: https://api.deepseek.com
   apiKeyEnv: DEEPSEEK_API_KEY
   chunkCharLimit: 24000
+  concurrency: 3
+  skipReferences: true
+  glossaryFirst: true
+  bilingual: false
   cacheDir: .pipeline/core-cache
   maxRetries: 3
   systemPrompt: '你是专业技术文档译者...'
@@ -268,6 +274,10 @@ translation:
 - `enabled`：是否启用正文翻译，设为 `false` 可跳过翻译步骤。
 - `provider`：模型调用协议，支持 `openai-compatible` 或 `ollama`。
 - `preset`：OpenAI 兼容服务预设，支持 `deepseek`、`cloudflare`、`openai`、`openrouter` 或 `custom`。
+- `concurrency`：分块并发翻译数（云端 API 推荐 3–5，本地 Ollama 建议设为 1）。
+- `skipReferences`：自动跳过末尾 References / 参考文献章节以节省 Token。
+- `glossaryFirst`：翻译前先抽取术语表并注入提示词以统一全文译名。
+- `bilingual`：开启后额外生成 `<slug>.bilingual.md` 中英双语对照笔记。
 - `systemPrompt`：自定义翻译提示词，按需修改。
 
 DeepSeek、Cloudflare Workers AI、OpenAI 和 OpenRouter 共用 OpenAI 兼容客户端，只需配置对应的模型、Base URL 和 API Key。旧配置中的 `provider: deepseek` 会自动迁移。
@@ -462,17 +472,10 @@ flowchart TB
         WEB["apps/desktop-web<br/>本地 Web 工作台（Next.js）"]
     end
     subgraph packages
-        PIPE["pipeline<br/>importPdf 主流水线"]
-        TASKS["tasks<br/>任务状态 · 批量 · 监听 · 重试"]
-        CORE["core<br/>配置 · Markdown · 元数据 · Obsidian · 质量报告 · 阅读材料"]
-        PROV["providers<br/>OpenAI 兼容 · Ollama"]
+        CORE["packages/core<br/>配置 · 解析 · 翻译 · 元数据 · Obsidian · 流水线 · 任务存储 · 质检"]
     end
-    CLI --> TASKS --> PIPE
-    CLI --> PIPE
-    WEB --> PIPE
-    TASKS --> CORE
-    PIPE --> CORE
-    CORE --> PROV
+    CLI --> CORE
+    WEB --> CORE
 ```
 
 ```text
@@ -481,20 +484,24 @@ apps/
   desktop-web/     # 本地 Web 工作台
 
 packages/
-  core/            # 配置、Markdown、元数据、Obsidian、质量报告、阅读材料、存储和工具
-  providers/       # DeepSeek、Ollama 等 Provider
-  pipeline/        # PDF 导入主流水线
-  tasks/           # 任务状态、批量执行、监听导入、重试和任务事件协议
+  core/            # 统一核心包（config / llm / storage / markdown / translation / metadata / reading / obsidian / pipeline / tasks / quality / utils）
 
+scripts/           # 构建辅助脚本（如准备 pdf.js worker）
 docs/              # 项目文档
 ```
 
 ## 开发命令
 
-构建共享包：
+构建核心包：
 
 ```bash
 pnpm build:packages
+```
+
+运行核心包单元测试：
+
+```bash
+pnpm test
 ```
 
 启动 CLI 开发命令：
@@ -528,13 +535,13 @@ pnpm build:oss
 ```text
 .pipeline/
   mineru/
-  tasks/
+  tasks/               # CLI 与 Web 共享的任务状态（state.yaml）
   inbox/
   downloads/
   core-cache/          # 翻译与在线元数据缓存
   core-assets-cache/   # 阅读材料缓存
   journal-metrics.sqlite
-  desktop-web/         # uploads/、downloads/、tasks/tasks.json
+  desktop-web/         # uploads/、downloads/、未配置时的兜底 tasks/
 ```
 
 配置中的相对路径按配置文件所在目录解析，所以默认都在配置文件旁的 `.pipeline/` 下。

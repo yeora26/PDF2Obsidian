@@ -8,10 +8,10 @@
 | --- | --- | --- |
 | 导入 | 把一篇 PDF 走完整条流水线、写入 Vault 的过程 | `importPdf` |
 | 来源 | 导入的输入：本地路径、arXiv ID、DOI 或 PDF URL | `resolvePdfSource`，`PdfSourceType` |
-| 任务 | 一次导入的跟踪单元，记录状态、阶段与结果。命令行与 Web 各有一套 | `PipelineTaskState`（`packages/tasks`），`LocalTask`（`apps/desktop-web`） |
-| 阶段 | 流水线的六个命名步骤：`upload`、`mineru`、`normalize`、`translate`、`obsidian_export`、`quality_check`；界面显示为上传、解析、规范化、翻译、导出、质检 | `importPipelineSteps` |
+| 任务 | 一次导入的跟踪单元，记录状态、阶段与结果。命令行与 Web 共享同一份任务存储 | `PipelineTaskState`（`packages/core/src/tasks`），`LocalTask`（Web 视图） |
+| 阶段 | 流水线的六个命名步骤：`upload`、`mineru`、`normalize`、`translate`、`obsidian_export`、`quality_check`；界面显示为读取论文、提取内容、整理结构、生成译文、写入笔记、质量检查 | `importPipelineSteps` |
 | 断点续跑 | 重试时跳过状态为已完成 / 已跳过的阶段 | `completedSteps`，`resetTaskForRetry` |
-| 任务复用 | 命令行中同一内容哈希已有未失败任务时直接返回该任务，不重复处理 | `createOrReuseTask` |
+| 任务复用 | 同一内容哈希已有未失败任务时直接返回该任务，不重复处理 | `createOrReuseTask` |
 | 监听目录（inbox） | `watch` 模式轮询的目录，放入的 PDF 自动导入 | `tasks.inboxDir` |
 | 内容哈希 | PDF 文件的 SHA-256，用于任务复用、目录命名和笔记 frontmatter | `sourceHash`，`sha256File` |
 
@@ -19,7 +19,7 @@
 
 | 术语 | 含义 | 代码 / 配置 |
 | --- | --- | --- |
-| 解析 | 用 MinerU 把 PDF 转成 Markdown 与图片 | `runMineru`，`mineru.*` |
+| 解析 | 把 PDF / arXiv 论文转成 Markdown 与图片（arXiv 论文可优先走官方 HTML 直转，其余调用 MinerU） | `parseDocument`，`runMineru`，`mineru.*` |
 | 解析模式 | `official`（官方 API）、`local`（HTTP 服务）、`cli`（本地命令） | `mineru.mode` |
 | 解析目录 | 单篇的 MinerU 输出目录 `<outputDir>/<runId>/` | `runId` |
 | 主 Markdown | 解析目录中作为正文来源的 Markdown 文件 | `findPrimaryMarkdown` |

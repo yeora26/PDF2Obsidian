@@ -16,9 +16,9 @@ Global rules and reading map for coding agents working on PDF2Obsidian (a local-
 | Config keys, defaults, schema, the example YAML | [config](docs/rules/config.md) |
 | Import stages, MinerU, translation, reading assets, metadata, Obsidian export, caches | [pipeline](docs/rules/pipeline.md) → [PDF 导入流水线](docs/zh/topics/pdf-import-pipeline.md) |
 | Next.js workbench: pages, components, API routes, local task queue | [desktop-web](docs/rules/desktop-web.md) |
-| CLI commands, `packages/tasks`, batch / watch / retry | [cli-and-tasks](docs/rules/cli-and-tasks.md) |
+| CLI commands, `packages/core/src/tasks`, batch / watch / retry | [cli-and-tasks](docs/rules/cli-and-tasks.md) |
 | API keys, tokens, what may be sent to external services | [secrets-and-privacy](docs/rules/secrets-and-privacy.md) |
-| Verifying a change (there is no automated test suite) | [verification](docs/rules/verification.md) |
+| Verifying a change (`pnpm test`, builds, manual checks) | [verification](docs/rules/verification.md) |
 | Commits, staging, branches, worktrees | [git-workflow](docs/rules/git-workflow.md) |
 | Writing or changing docs | [文档约定](docs/zh/README.md#文档约定) |
 | A term you don't recognise (slug, 索引页, 桩笔记, 断点续跑 …) | [glossary](docs/zh/glossary.md) |

@@ -6,7 +6,7 @@
 
 - Format `type(scope): summary`. `type` and `scope` are English; the summary (and body) is Chinese, e.g. `feat(pipeline): 翻译缓存键加入分块参数`.
 - Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `chore`, `revert`.
-- Scopes: the package or app name (`core`, `providers`, `pipeline`, `tasks`, `cli`, `web`) or a feature (`mineru`, `translation`, `metadata`, `obsidian`, `config`); omit only for repo-wide changes.
+- Scopes: the package, app or core module name (`core`, `cli`, `web`, `pipeline`, `tasks`, `mineru`, `translation`, `metadata`, `obsidian`, `config`); omit only for repo-wide changes.
 - One purpose per commit; code, the example config and docs go in the same commit. The body lists what changed for users and whether caches or output paths are affected.
 - Never commit `pdf2obsidian.config.yaml`, `.env*`, `.pipeline/`, `dist/`, `.next/`, PDFs or Vault content.
 
