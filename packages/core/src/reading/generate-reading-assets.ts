@@ -60,59 +60,60 @@ export async function generateReadingAssets(input: GenerateReadingAssetsInput): 
   const client = createTextGenerationClient(input.translationConfig);
 
   const specs = createReadingAssetSpecs(input, sourceContext);
-  const results: ReadingAssetResult[] = [];
 
-  for (const spec of specs) {
-    // 缓存维度包含源文档 hash 和具体 prompt，论文不变但产物模板调整时会自动重新生成。
-    const cachePath = join(input.config.cacheDir, `${createCacheKey(input, spec)}.md`);
-    const cacheHit = await pathExists(cachePath);
-    let content: string;
-    try {
-      content = cacheHit
-        ? await readTextFile(cachePath)
-        : await generateWithRetry({
-          client,
-          systemPrompt: input.config.systemPrompt,
-          prompt: spec.prompt,
-          maxRetries: input.config.maxRetries
-        });
-    } catch (error) {
-      // 阅读材料是辅助产物：单份生成失败只记入质量报告，不让正文导出失败。
-      const message = error instanceof Error ? error.message : String(error);
-      results.push({
+  // 摘要、术语表、问答三份辅助阅读材料互不依赖，并发生成可显著缩短后处理耗时。
+  const results = await Promise.all(
+    specs.map(async (spec): Promise<ReadingAssetResult> => {
+      // 缓存维度包含源文档 hash 和具体 prompt，论文不变但产物模板调整时会自动重新生成。
+      const cachePath = join(input.config.cacheDir, `${createCacheKey(input, spec)}.md`);
+      const cacheHit = await pathExists(cachePath);
+      let content: string;
+      try {
+        content = cacheHit
+          ? await readTextFile(cachePath)
+          : await generateWithRetry({
+            client,
+            systemPrompt: input.config.systemPrompt,
+            prompt: spec.prompt,
+            maxRetries: input.config.maxRetries
+          });
+      } catch (error) {
+        // 阅读材料是辅助产物：单份生成失败只记入质量报告，不让正文导出失败。
+        const message = error instanceof Error ? error.message : String(error);
+        return {
+          kind: spec.kind,
+          path: join(input.documentRoot, spec.fileName),
+          cacheHit: false,
+          warnings: [`${spec.kind}: 生成失败：${message}`],
+          failed: true
+        };
+      }
+
+      if (!cacheHit) {
+        await writeTextFile(cachePath, content);
+      }
+
+      const warnings = validateReadingAsset(spec, content);
+      // 这里统一补 Obsidian frontmatter 和返回索引，保证 AI 偶发漏写占位符时仍可导航。
+      const note = createFrontmatter({
+        title: spec.title,
+        paperTitle: input.title,
+        translatedTitle: input.translatedTitle,
+        type: spec.kind,
+        parent: `[[${input.slug}.index]]`,
+        sourceHash: input.sourceHash,
+        createdAt: input.createdAt
+      }, ensureBacklink(content, input.slug));
+      const outputPath = join(input.documentRoot, spec.fileName);
+      await writeTextFile(outputPath, note);
+      return {
         kind: spec.kind,
-        path: join(input.documentRoot, spec.fileName),
-        cacheHit: false,
-        warnings: [`${spec.kind}: 生成失败：${message}`],
-        failed: true
-      });
-      continue;
-    }
-
-    if (!cacheHit) {
-      await writeTextFile(cachePath, content);
-    }
-
-    const warnings = validateReadingAsset(spec, content);
-    // 这里统一补 Obsidian frontmatter 和返回索引，保证 AI 偶发漏写占位符时仍可导航。
-    const note = createFrontmatter({
-      title: spec.title,
-      paperTitle: input.title,
-      translatedTitle: input.translatedTitle,
-      type: spec.kind,
-      parent: `[[${input.slug}.index]]`,
-      sourceHash: input.sourceHash,
-      createdAt: input.createdAt
-    }, ensureBacklink(content, input.slug));
-    const outputPath = join(input.documentRoot, spec.fileName);
-    await writeTextFile(outputPath, note);
-    results.push({
-      kind: spec.kind,
-      path: outputPath,
-      cacheHit,
-      warnings
-    });
-  }
+        path: outputPath,
+        cacheHit,
+        warnings
+      };
+    })
+  );
 
   return results;
 }

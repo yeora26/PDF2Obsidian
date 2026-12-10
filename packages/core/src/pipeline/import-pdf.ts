@@ -156,27 +156,9 @@ export async function importPdf(input: ImportPdfInput): Promise<ImportPdfResult>
     assetRootFromVault: join(input.config.vault.documentDir, slug, input.config.vault.imageDirName)
   });
 
-  // ── 4. translate ───────────────────────────────────────────────
+  // ── 4. translate（同时并行发起基于原文的在线元数据补全）─────────
   const languageDetection = detectMarkdownLanguage(linkedOriginalMarkdown);
   const translationSkipped = languageDetection.language === 'zh-CN' || input.config.translation.enabled === false;
-  const translated = await runTranslationStage({
-    input,
-    resume,
-    documentRoot,
-    slug,
-    linkedOriginalMarkdown,
-    originalTitle,
-    translationSkipped
-  });
-
-  // ── 5. enrich（并行执行元数据补全与引用别名发现，再生成双链与阅读材料）──
-  const excludeTargets = [
-    join(input.config.vault.documentDir, slug, `${slug}.original`),
-    join(input.config.vault.documentDir, slug, `${slug}.zh`),
-    join(input.config.vault.documentDir, slug, `${slug}.bilingual`),
-    join(input.config.vault.documentDir, slug, `${slug}.index`)
-  ];
-
   const detectedPaperMetadata = extractPaperMetadata({
     markdown: linkedOriginalMarkdown,
     title: originalTitle,
@@ -185,18 +167,36 @@ export async function importPdf(input: ImportPdfInput): Promise<ImportPdfResult>
     config: input.config.metadata
   });
 
-  const [referenceAliasDiscovery, enriched] = await Promise.all([
-    discoverReferenceAliases({
-      markdown: [linkedOriginalMarkdown, translated.markdown].join('\n\n'),
-      vaultPath: input.config.vault.path,
-      config: input.config.obsidian.autoLink,
-      excludeTargets
+  const [translated, enriched] = await Promise.all([
+    runTranslationStage({
+      input,
+      resume,
+      documentRoot,
+      slug,
+      linkedOriginalMarkdown,
+      originalTitle,
+      translationSkipped
     }),
     enrichPaperMetadata({
       metadata: detectedPaperMetadata,
       config: input.config.metadata
     })
   ]);
+
+  // ── 5. enrich（引用别名发现、双链与并发生成阅读材料）──────────────
+  const excludeTargets = [
+    join(input.config.vault.documentDir, slug, `${slug}.original`),
+    join(input.config.vault.documentDir, slug, `${slug}.zh`),
+    join(input.config.vault.documentDir, slug, `${slug}.bilingual`),
+    join(input.config.vault.documentDir, slug, `${slug}.index`)
+  ];
+
+  const referenceAliasDiscovery = await discoverReferenceAliases({
+    markdown: [linkedOriginalMarkdown, translated.markdown].join('\n\n'),
+    vaultPath: input.config.vault.path,
+    config: input.config.obsidian.autoLink,
+    excludeTargets
+  });
 
   const autoLinked = await autoLinkMarkdown({
     markdown: translated.markdown,
